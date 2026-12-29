@@ -1,191 +1,114 @@
 import { serve } from "bun";
-import { LogLayer } from "loglayer";
-import { getSimplePrettyTerminal } from "@loglayer/transport-simple-pretty-terminal";
-// import * as kafka from "./events/kafka";
+import { log } from "./logger.ts";
 
-import { onNewClient, onMessage } from "./controllers/ws.controller";
+import {
+    onNewClient,
+    onCloseClient,
+    onMessage,
+    startWebSocketConsumer,
+    type WSClientData,
+} from "./controllers/ws.controller.ts";
 
 import "reflect-metadata";
-import resourceHandler from "./controllers/index";
+import resourceHandler from "./controllers/index.ts";
+import {
+    applySecurityHeaders,
+    authorizeWebSocket,
+} from "./auth/middleware.ts";
+import { rbacService } from "./auth/rbac.service.ts";
+import { hashPassword, validatePasswordStrength } from "./auth/password.ts";
+import { User } from "./model/users.model.ts";
+import { buildRoutesMap, createRequestHandler } from "./router.ts";
 
-import { extractPathParams } from "./decorator";
-import type { RouteDefinition, RouteHandler } from "./decorator";
-import { verifyJWT } from "./jwt";
+export { buildRoutesMap, createRequestHandler, log };
 
+/**
+ * Optionally seeds a bootstrap admin account from environment variables on first startup
+ * when no active admin user exists yet.
+ */
+async function bootstrapInitialAdmin(): Promise<void> {
+    const username = process.env.BOOTSTRAP_ADMIN_USERNAME?.trim();
+    const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+    if (!username || !password) return;
 
-function pathPatternToRegExp(path: string): RegExp {
-    const pattern = path
-        .split("/")
-        .map(segment => {
-            if (segment.startsWith(":")) return "([^/]+)";
-            return segment.replace(/[-\\^$*+?.()|[\]{}]/g, "\\$&");
-        })
-        .join("/");
-    return new RegExp(`^${pattern}$`);
-}
+    const activeAdmins = await User.countActiveAdmins();
+    if (activeAdmins > 0) return;
 
-export const log = new LogLayer({
-    prefix: "[Web Backend]",
-
-    transport: getSimplePrettyTerminal({
-        runtime: "node",
-        viewMode: "inline",
-        level: "trace"
-    })
-});
-
-// import { kafka } from "./events/kafka";
-
-log.info('Starting the server...');
-
-async function main() {
-    // allow any controller constructor (avoid forcing an index-signature on instances)
-    const controllers: Array<new (...args: any[]) => unknown> = resourceHandler;
-
-    interface RouteConfig {
-        handler: RouteHandler;
-        authLevel: number;
-        pattern: RegExp;
-        routePath: string;
+    const strength = validatePasswordStrength(password);
+    if (!strength.valid) {
+        throw new Error(`BOOTSTRAP_ADMIN_PASSWORD is too weak: ${strength.errors.join("; ")}`);
     }
 
-    // Map to store runtime routes for fast lookup
-    const routesMap = new Map<string, RouteConfig>();
+    const passwordHash = await hashPassword(password);
+    const admin = new User({
+        username,
+        email: process.env.BOOTSTRAP_ADMIN_EMAIL?.trim() ?? "",
+        roles: ["admin"],
+        passwordHash,
+        isActive: true,
+        touchedBy: "system-bootstrap",
+    });
+    await admin.save();
+    log.info(`Bootstrapped initial admin user '${username}'`);
+}
 
-    // Build the routing table
-    controllers.forEach((ControllerClass) => {
-        const instance = new ControllerClass();
-        const basePath = Reflect.getMetadata("basePath", ControllerClass) as string | undefined;
-        const routes = Reflect.getMetadata("routes", ControllerClass) as RouteDefinition[] | undefined;
-        log.debug(`Checking controller: ${ControllerClass.name}, basePath: ${basePath}, routes count: ${routes?.length}`);
-
-        if (!routes || !basePath) return;
-
-        routes.forEach((route) => {
-            // Construct full path and normalize slashes
-            const fullPath = `${basePath}${route.path}`.replace(/\/+/g, "/").replace(/\/$/, "") || "/";
-            const lookupKey = `${route.method}:${fullPath}`;
-            const pattern = pathPatternToRegExp(fullPath);
-
-            // get the handler safely and validate
-            const handler = (instance as Record<string, RouteHandler | undefined>)[route.methodName];
-            if (!handler) {
-                throw new Error(`Handler "${route.methodName}" not found on ${ControllerClass.name}`);
-            }
-
-            // Bind the controller instance method so 'this' context isn't lost
-            routesMap.set(lookupKey, {
-                handler: handler.bind(instance),
-                authLevel: route.authLevel,
-                pattern,
-                routePath: fullPath,
-            });
-            log.debug(`Registered route: ${lookupKey} with authLevel ${route.authLevel}`);
-        });
+async function main() {
+    log.info("Starting the server...");
+    await rbacService.initialize();
+    await bootstrapInitialAdmin();
+    void startWebSocketConsumer().catch((err) => {
+        log.error("WebSocket Kafka consumer error: " + err);
     });
 
-    // Start the Bun Server
-    const server = serve({
-        port: 3000,
+    const handleHttpRequest = createRequestHandler(resourceHandler, {
+        debug: (msg) => log.debug(msg),
+        error: (msg) => log.error(msg),
+        info: (msg, meta) => (meta ? log.withMetadata(meta).info(msg) : log.info(msg)),
+    });
+
+    const server = serve<WSClientData>({
+        port: Number(process.env.PORT || 3000),
 
         websocket: {
             open(ws) {
                 onNewClient(ws);
-                log.info(`WebSocket connection opened: ${ws.remoteAddress}`);
-
+                log.info(`Authenticated WebSocket opened for user '${ws.data.auth.user.username}'`);
             },
             message(ws, message) {
-                onMessage(message);
-                log.info(`WebSocket message received from ${ws.remoteAddress}: ${message}`);
-            }
+                onMessage(ws, message);
+            },
+            close(ws) {
+                onCloseClient(ws);
+                log.info(`WebSocket closed for user '${ws.data.auth.user.username}'`);
+            },
         },
 
         async fetch(req, server) {
-
-            if (server.upgrade(req)) {
-                return;
-            }
-
-            const startTime = performance.now();
-            const url = new URL(req.url);
-            const pathname = url.pathname === "/" ? "/" : url.pathname.replace(/\/$/, "");
-            const lookupKey = `${req.method}:${pathname}`;
-            let routeConfig = routesMap.get(lookupKey);
-            let routeParams: Record<string, string> | undefined;
-
-            if (!routeConfig) {
-                for (const [key, config] of routesMap.entries()) {
-                    if (!key.startsWith(`${req.method}:`)) continue;
-                    if (config.pattern.test(pathname)) {
-                        routeConfig = config;
-                        routeParams = extractPathParams(config.routePath, pathname) ?? undefined;
-                        break;
-                    }
+            const isUpgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
+            if (isUpgrade) {
+                const wsAuth = await authorizeWebSocket(req);
+                if (!wsAuth.ok) {
+                    return applySecurityHeaders(wsAuth.response, {
+                        isAuthResponse: true,
+                        origin: req.headers.get("Origin"),
+                    });
                 }
-            } else {
-                log.trace(`Using cached route config for: ${lookupKey}`);
-                log.trace("Route request body metadata: " + JSON.stringify(await req.clone().json().catch(() => ({}))));
-                routeParams = extractPathParams(routeConfig.routePath, pathname) ?? undefined;
-            }
-            const requestMetadata = {
-                method: req.method,
-                path: url.pathname,
-            };
-
-            if (routeConfig) {
-                try {
-                    // Check authLevel
-                    if (routeConfig.authLevel > 0) {
-                        const authHeader = req.headers.get("Authorization");
-                        if (!authHeader || !authHeader.startsWith("Bearer ")) {
-                            return new Response(
-                                JSON.stringify({ error: "Unauthorized: Missing or invalid token format" }),
-                                { status: 401, headers: { "Content-Type": "application/json" } }
-                            );
-                        }
-                        const token = authHeader.substring(7);
-                        const decoded = await verifyJWT(token);
-                        if (!decoded) {
-                            return new Response(
-                                JSON.stringify({ error: "Unauthorized: Invalid or expired token" }),
-                                { status: 401, headers: { "Content-Type": "application/json" } }
-                            );
-                        }
-                        if (decoded.auth_level < routeConfig.authLevel) {
-                            return new Response(
-                                JSON.stringify({ error: "Forbidden: Insufficient permissions" }),
-                                { status: 403, headers: { "Content-Type": "application/json" } }
-                            );
-                        }
-                        // Attach user details to request object
-                        (req as any).user = decoded;
-                    }
-
-                    return await routeConfig.handler(req, routeParams);
-                } catch (err) {
-                    log.error('Error handling request:' + err);
-                    return new Response("Internal Server Error", { status: 500 });
-                } finally {
-                    const duration = performance.now() - startTime;
-                    log.withMetadata({
-                        ...requestMetadata,
-                        statusCode: 200,
-                        durationMs: parseFloat(duration.toFixed(3)), // Accurate to microseconds
-                    }).info("HTTP request processed successfully");
+                if (wsAuth.auth && server.upgrade(req, { data: { auth: wsAuth.auth } })) {
+                    return;
                 }
+                return Response.json({ error: "WebSocket upgrade failed" }, { status: 400 });
             }
 
-            return new Response("Not Found", { status: 404 });
-        }
+            return handleHttpRequest(req);
+        },
     });
     log.info(`Server is running on ${server.hostname}:${server.port}`);
 }
 
 if (process.env.NODE_ENV !== "test" && process.env.BUN_ENV !== "test") {
-    try {
-        main();
-    } catch (error) {
-        log.error('An error occurred:' + error);
-        console.error('An error occurred:', error);
-    }
+    main().catch((error) => {
+        log.error("An error occurred: " + error);
+        console.error("An error occurred:", error);
+        process.exit(1);
+    });
 }

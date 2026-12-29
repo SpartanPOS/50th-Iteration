@@ -1,163 +1,111 @@
-import { mock, test, expect, describe, beforeEach } from 'bun:test';
-import { hash } from 'crypto';
-
-export let cashierToken: string | null = null;
-export let adminToken: string | null = null;
-
-// Mock database
-const mockDatabase = [
-    { 
-        entityId: 'user:1',
-        id: 1, 
-        username: 'admin', 
-        email: 'admin@example.com',
-        passwordHash: hash('sha256', 'hashedpassword'), 
-        role: 'admin', 
-        extraPermissions: 0, 
-        createdAt: new Date(), 
-        updatedAt: new Date(), 
-        lastTouched: new Date(), 
-        lastTouchedBy: null 
-    },
-    { 
-        entityId: 'user:2',
-        id: 2, 
-        username: 'cashier', 
-        email: 'cashier@example.com',
-        passwordHash: hash('sha256', 'hashedpassword'), 
-        role: 'cashier', 
-        extraPermissions: 0, 
-        createdAt: new Date(), 
-        updatedAt: new Date(), 
-        lastTouched: new Date(), 
-        lastTouchedBy: null 
-    }
-];
-
-mock.module('../../index', () => {
-    return {
-        log: {
-            info: mock(),
-            error: mock(),
-            warn: mock(),
-            trace: mock(),
-            withMetadata: () => ({ info: mock() })
-        }
-    };
-});
-
-mock.module('../../model/users.model', () => {
-    const createUserWithMethods = (user: any) => ({
-        ...user,
-        hasPermission: (flag: number) => {
-            // Mock implementation: admin has all permissions, cashier has limited
-            if (user.role === 'admin') return true;
-            if (user.role === 'cashier') return flag <= 0x00000002; // READ | WRITE
-            return false;
-        }
-    });
-
-    return {
-        userRepository: {
-            fetch: mock((id: string) => {
-                const user = mockDatabase.find(u => u.entityId === id);
-                return user ? createUserWithMethods(user) : null;
-            }),
-            search: () => ({
-                where: (field: string) => ({
-                    equals: (value: string) => ({
-                        returnAll: mock(() => {
-                            if (field === 'username') {
-                                return mockDatabase.filter(u => u.username === value).map(createUserWithMethods);
-                            }
-                            return [];
-                        })
-                    })
-                })
-            }),
-            save: mock((idOrData: any, data?: any) => {
-                const newUser = data || idOrData;
-                const entityId = idOrData === newUser ? `user:${Date.now()}` : idOrData;
-                return createUserWithMethods({ ...newUser, entityId });
-            }),
-            remove: mock(() => Promise.resolve())
-        },
-        User: {
-            fromEntity: (entity: any) => createUserWithMethods(entity),
-            byId: mock((id: string) => {
-                const user = mockDatabase.find(u => u.entityId === id);
-                return user ? createUserWithMethods(user) : null;
-            }),
-            byName: mock((name: string) => mockDatabase.filter(u => u.username === name).map(createUserWithMethods))
-        }
-    };
-});
-
-import { UserController } from '../../users.controller';
+import { test, expect, describe, beforeEach } from 'bun:test';
+import { UserController } from '../../users.controller.ts';
+import { User } from '../../../model/users.model.ts';
+import { hashPassword } from '../../../auth/password.ts';
+import { rbacService } from '../../../auth/rbac.service.ts';
+import { resetTestAuthStore } from '../../../auth/store.ts';
 
 describe('UserController', () => {
     let controller: UserController;
 
-    beforeEach(() => {
+    beforeEach(async () => {
+        resetTestAuthStore();
+        rbacService.resetInitializationFlag();
+        await rbacService.initialize();
+
+        const passwordHash = await hashPassword('HashedPass123');
+        await new User({
+            id: 'user-1',
+            username: 'admin',
+            email: 'admin@example.com',
+            roles: ['admin'],
+            passwordHash,
+            isActive: true,
+        }).save();
+
+        await new User({
+            id: 'user-2',
+            username: 'cashier',
+            email: 'cashier@example.com',
+            roles: ['cashier'],
+            passwordHash,
+            isActive: true,
+        }).save();
+
         controller = new UserController();
     });
 
-    test('login to admin', async () => {
+    test('login as admin succeeds and returns token without passwordHash', async () => {
         const req = new Request('http://localhost/users/auth/token', {
             method: 'POST',
-            body: JSON.stringify({ username: 'admin', password: 'hashedpassword', auth_level: 2 })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'admin', password: 'HashedPass123' }),
         });
-        const res = await controller.generateToken?.(req) || new Response(JSON.stringify({ error: 'Not implemented' }), { status: 404 });
-        adminToken = await res.json().then((data: any) => data.token);
+        const res = await controller.generateToken(req);
         expect(res.status).toBe(200);
-        if (res.status === 200) {
-            adminToken = await res.json().then((data: any) => data.token);
-        }
+        const body = (await res.json()) as {
+            token: string;
+            expiresAt: string;
+            user: Record<string, unknown>;
+            effectivePermissions: { allowed: string[] };
+        };
+        expect(typeof body.token).toBe('string');
+        expect(typeof body.expiresAt).toBe('string');
+        expect(body.user.username).toBe('admin');
+        expect(body.user.passwordHash).toBeUndefined();
+        expect(body.effectivePermissions.allowed).toContain('*');
     });
 
-    test('login to cashier', async () => {
+    test('login as cashier succeeds with cashier namespace permissions', async () => {
         const req = new Request('http://localhost/users/auth/token', {
             method: 'POST',
-            body: JSON.stringify({ username: 'cashier', password: 'hashedpassword', auth_level: 1 })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'cashier', password: 'HashedPass123' }),
         });
-        const res = await controller.generateToken?.(req) || new Response(JSON.stringify({ error: 'Not implemented' }), { status: 404 });
+        const res = await controller.generateToken(req);
         expect(res.status).toBe(200);
-        if (res.status === 200) {
-            cashierToken = await res.json().then((data: any) => data.token);
-        }
+        const body = (await res.json()) as {
+            token: string;
+            effectivePermissions: { allowed: string[] };
+        };
+        expect(body.effectivePermissions.allowed).toContain('items:read');
+        expect(body.effectivePermissions.allowed).not.toContain('*');
     });
 
-
-    test('generateToken should fail without auth_level', async () => {
+    test('generateToken fails when username or password is missing', async () => {
         const req = new Request('http://localhost/users/auth/token', {
             method: 'POST',
-            body: JSON.stringify({ foo: 'bar' })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ foo: 'bar' }),
         });
         const res = await controller.generateToken(req);
         expect(res.status).toBe(400);
-        const json = await res.json() as { error: string };
-        expect(json.error).toContain('Invalid auth_level');
     });
 
-    test('generateToken should fail with invalid password', async () => {
+    test('generateToken fails with invalid password', async () => {
         const req = new Request('http://localhost/users/auth/token', {
             method: 'POST',
-            body: JSON.stringify({ username: 'admin', password: 'wrongpassword', auth_level: 1 })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'admin', password: 'WrongPassword1' }),
         });
         const res = await controller.generateToken(req);
         expect(res.status).toBe(401);
-        const json = await res.json() as { error: string };
+        const json = (await res.json()) as { error: string };
         expect(json.error).toContain('Invalid username or password');
     });
 
-    test('generateToken should fail with insufficient auth level', async () => {
-        const req = new Request('http://localhost/users/auth/token', {
+    test('verify resolves authenticated user from valid token and rejects tampered token', async () => {
+        const loginReq = new Request('http://localhost/users/auth/token', {
             method: 'POST',
-            body: JSON.stringify({ username: 'cashier', password: 'hashedpassword', auth_level: 4 })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: 'admin', password: 'HashedPass123' }),
         });
-        const res = await controller.generateToken(req);
-        expect(res.status).toBe(403);
-        const json = await res.json() as { error: string };
-        expect(json.error).toContain('Insufficient authorization level');
+        const { token } = (await (await controller.generateToken(loginReq)).json()) as { token: string };
+
+        const verified = await controller.verify(token);
+        expect(verified?.username).toBe('admin');
+
+        const rejected = await controller.verify(token + 'tampered');
+        expect(rejected).toBeNull();
     });
 });

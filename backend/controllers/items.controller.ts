@@ -9,7 +9,7 @@ export class ItemController extends BaseController {
         super({ topic: 'items' });
     }
 
-    @Get('/', 0)
+    @Get('/', 'items:read')
     async getAllItems(_req?: Request) {
         const data = await items.getAll();
         log.trace(`Get all items: ${data}`);
@@ -20,7 +20,7 @@ export class ItemController extends BaseController {
         return Response.json(data);
     }
 
-    @Get('/:id', 0)
+    @Get('/:id', 'items:read')
     async getItemById(_req: Request, params?: Record<string, string>) {
         const itemId = params?.id;
         log.withMetadata({ itemId }).trace('Get item by ID');
@@ -37,7 +37,7 @@ export class ItemController extends BaseController {
         return Response.json(item)
     }
 
-    @Delete('/:id', 1)
+    @Delete('/:id', 'items:delete')
     async deleteItem(_req: Request, params?: Record<string, string>) {
         const itemId = params?.id;
         log.withMetadata({ itemId }).trace('Delete item by ID');

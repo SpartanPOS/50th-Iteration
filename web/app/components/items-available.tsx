@@ -101,9 +101,14 @@ function ItemsAvailable({ items, addToCart }: { items: Item[], addToCart: (item:
     const [activeCategory, setActiveCategory] = useState('');
 
     useEffect(() => {
-        fetch("http://localhost:3000/categories/")
-            .then(res => res.json())
-            .then((data: { id: string, name: string }[]) => setCategories(data.map(category => {return {id: category.id, name: category.name}})));
+        const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+        fetch("http://localhost:3000/categories/", {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
+            .then(res => (res.ok ? res.json() : []))
+            .then((data: { id: string, name: string }[]) =>
+                setCategories(Array.isArray(data) ? data.map(category => ({ id: category.id, name: category.name })) : [])
+            );
     }, []);
 
     useEffect(() => {

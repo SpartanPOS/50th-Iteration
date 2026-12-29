@@ -12,10 +12,17 @@ function Store() {
 	const [sampleItems, setSampleItems] = useState<Item[]>([]);
 	let [mainContent, setMainContent] = useState<React.ReactNode>(<ItemsAvailable items={sampleItems} addToCart={addToCart} />);
 
+	const getAuthHeaders = (): Record<string, string> => {
+		const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+		return token ? { Authorization: `Bearer ${token}` } : {};
+	};
+
 	useEffect(() => {
-		fetch('http://localhost:3000/items')
-			.then(response => response.json())
-			.then(items => setSampleItems(items as Item[]));
+		fetch('http://localhost:3000/items', {
+			headers: getAuthHeaders(),
+		})
+			.then(response => (response.ok ? response.json() : []))
+			.then(items => setSampleItems(Array.isArray(items) ? (items as Item[]) : []));
 	}, []);
 
 	function addToCart(item: Item) {
@@ -73,6 +80,7 @@ function Store() {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
+				...getAuthHeaders(),
 			},
 			body: JSON.stringify({
 				amount: 1000,
@@ -93,6 +101,7 @@ function Store() {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
+					...getAuthHeaders(),
 				},
 				body: JSON.stringify({
 					payment_intent_id: intentData.data,
@@ -105,6 +114,7 @@ function Store() {
 				method: 'POST',
 				headers: {
 				'Content-Type': 'application/json',
+				...getAuthHeaders(),
 				},
 				body: JSON.stringify({
 				payment_intent_id: intentData.data,

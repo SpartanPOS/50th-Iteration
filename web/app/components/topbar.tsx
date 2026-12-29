@@ -52,6 +52,7 @@ function TopbarLeft() {
 }
 
 function TopbarCenter() {
+  'use client'
   const [time, setTime] = useState(new Date());
 
   React.useEffect(() => {
