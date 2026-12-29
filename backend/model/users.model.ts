@@ -195,8 +195,8 @@ export class User extends BaseModel<User> {
                 throw new Error("User role must be defined");
             }
             const normalizedRole: Role = typeof data.role === 'string'
-                ? (Roles.roles.find(r => r.name === data.role?.name) ?? DefaultRoles.cashier)
-                : (data.role as Role);
+                ? (Roles.roles.find(r => r.name === data.role) ?? DefaultRoles.cashier)
+                : ((data.role as Role | null) ?? DefaultRoles.cashier);
 
             Object.assign(this, data, { role: normalizedRole });
         }
@@ -205,7 +205,7 @@ export class User extends BaseModel<User> {
 
     // Constructs a Class instance from a raw Redis OM Entity object
     fromEntity(entity: any): User | null {
-        // if (!entity || !entity.entityId) return null;
+        if (!entity) return null;
 
         let parsedUser: User | null = null;
 

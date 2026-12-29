@@ -6,12 +6,12 @@ import ClickableList from "./base/clickable-list";
 
 interface SideCartProps {
     items: Item[];
-    updateQuantity: (id: number, delta: number) => void;
-    removeItem: (id: number) => void;
+    updateQuantity: (id: Item['id'], delta: number) => void;
+    removeItem: (id: Item['id']) => void;
 }
 
 function SideCart({ items, updateQuantity, removeItem }: SideCartProps) {
-    const [activeItemId, setActiveItemId] = React.useState<number | null>(null);
+    const [activeItemId, setActiveItemId] = React.useState<Item['id'] | null>(null);
 
     const activeItem = items.find(item => item.id === activeItemId);
 
@@ -47,8 +47,8 @@ function SideCart({ items, updateQuantity, removeItem }: SideCartProps) {
             {items.map(item => (
                 <div key={item.id} id={`item-${item.id}`}>
                     <span className={styles.itemName}>{item.name}</span>
-                    <span>Quantity: {item.quantity}</span>
-                    <span>Price: ${item.price.toFixed(2)}</span>
+                    <span>Quantity: {item.quantity ?? 1}</span>
+                    <span>Price: ${(item.price ?? 0).toFixed(2)}</span>
                 </div>
             ))}
         </ClickableList>

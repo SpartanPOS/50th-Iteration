@@ -66,9 +66,14 @@ export class Category extends BaseModel<Category> {
         }
 
         const category = new Category({
+            ...(entity.id ? { id: entity.id } : {}),
             name: entity.name,
+            createdAt: entity.createdAt,
+            updatedAt: entity.updatedAt,
+            lastTouched: entity.lastTouched,
+            touchedBy: (parsedUser ?? entity.touchedBy) as any,
+            entityId: entity.entityId,
         });
-        category.entityId = entity.entityId;
         return category;
     }
 

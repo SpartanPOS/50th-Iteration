@@ -10,32 +10,46 @@ import LockScreen from './lock';
 function Store() {
 	const [CartItems, setCartItems] = useState<Item[]>([]);
 	const [sampleItems, setSampleItems] = useState<Item[]>([]);
-	let [mainContent, setMainContent] = useState<React.ReactNode>(<ItemsAvailable items={sampleItems} addToCart={addToCart} />);
+	const [showPayScreen, setShowPayScreen] = useState(false);
 
 	useEffect(() => {
+		let cancelled = false;
+
 		fetch('http://localhost:3000/items')
-			.then(response => response.json())
-			.then(items => setSampleItems(items as Item[]));
+			.then(response => (response.ok ? response.json() : []))
+			.then(items => {
+				if (!cancelled && Array.isArray(items)) {
+					setSampleItems(items as Item[]);
+				}
+			})
+			.catch(error => {
+				console.error('Failed to fetch items:', error);
+			});
+
+		return () => {
+			cancelled = true;
+		};
 	}, []);
 
 	function addToCart(item: Item) {
 		console.log(`Added to cart: ${item.name}`);
+		const addedQuantity = item.quantity ?? 1;
 		setCartItems(previousItems => {
 			if (previousItems.find(i => i.id === item.id)) {
 				// If item already in cart, increase quantity
 				return previousItems.map(i =>
-					i.id === item.id ? {...i, quantity: i.quantity + item.quantity} : i);
+					i.id === item.id ? {...i, quantity: (i.quantity ?? 0) + addedQuantity} : i);
 			}
 
 			// Else add new item to cart
-			return [...previousItems, {...item, quantity: item.quantity}];
+			return [...previousItems, {...item, quantity: addedQuantity}];
 		});
 	}
 
-	function updateQuantity(id: number, delta: number) {
+	function updateQuantity(id: Item['id'], delta: number) {
 		setCartItems(previousItems => previousItems.map(item => {
 			if (item.id === id) {
-				const newQuantity = item.quantity + delta;
+				const newQuantity = (item.quantity ?? 0) + delta;
 				if (newQuantity <= 0) {
 					return null;
 				} // Logic to handle removal if routed here, or just prevent < 1
@@ -47,7 +61,7 @@ function Store() {
 		}).filter((item): item is Item => item !== null));
 	}
 
-	function removeItem(id: number) {
+	function removeItem(id: Item['id']) {
 		setCartItems(previousItems => previousItems.filter(item => item.id !== id));
 	}
 
@@ -68,7 +82,7 @@ function Store() {
 	}
 
 	async function handlePayNow() {
-		setMainContent(<PayScreen />);
+		setShowPayScreen(true);
 		const intent = await fetch('http://localhost:3000/tx/new', {
 			method: 'POST',
 			headers: {
@@ -118,7 +132,7 @@ function Store() {
 			console.log('Reader payment completed:', processData);
 
 			setTimeout(() => {
-				setMainContent(<ItemsAvailable items={sampleItems} addToCart={addToCart} />);
+				setShowPayScreen(false);
 				setCartItems([]);
 			}, 3000);
 		
@@ -131,10 +145,11 @@ function Store() {
 			<Grid >
 				<SideCart items={CartItems} updateQuantity={updateQuantity} removeItem={removeItem} />
 				<SideActions handlePayNow={handlePayNow} />
-				{
-					mainContent
-				}
-				{/* <ItemsAvailable items={sampleItems} addToCart={addToCart} /> */}
+				{showPayScreen ? (
+					<PayScreen />
+				) : (
+					<ItemsAvailable items={sampleItems} addToCart={addToCart} />
+				)}
 			</Grid>
 		</div>
 	);
