@@ -27,18 +27,24 @@ export class MenuController extends BaseController{
         super({ topic: 'menu' });
     }
 
-    @Get('/', 0)
+    @Get('/', 'menu:read')
     async getAllItems(_req?: Request) {
         const data = await Menu.getAll();
         log.withMetadata({ data }).trace('Get all items');
         return Response.json(data);
     }
 
-    @Get('/:id', 0)
-    async getItemById(req: Request) {
-        const data = await req.json() as { id: string }
-        log.withMetadata({ data }).trace('Get item by ID');
-        const item = await Menu.byId(data.id)
-        return Response.json(item)
+    @Get('/:id', 'menu:read')
+    async getItemById(_req: Request, params?: Record<string, string>) {
+        const menuId = params?.id;
+        if (!menuId) {
+            return Response.json({ error: 'Missing menu id' }, { status: 400 });
+        }
+        log.withMetadata({ menuId }).trace('Get menu by ID');
+        const item = await Menu.getById(menuId);
+        if (!item) {
+            return Response.json({ error: 'Menu not found' }, { status: 404 });
+        }
+        return Response.json(item);
     }
 }

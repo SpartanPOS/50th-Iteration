@@ -1,6 +1,6 @@
 //will contain devices and their public key pairs
 
-import { Controller } from "../decorator";
+import { Controller, Post } from "../decorator";
 import { BaseController } from "./primitives/base.controller";
 
 @Controller("/devices")
@@ -9,6 +9,7 @@ export class DeviceController extends BaseController {
         super({ topic: "devices" });
     }
 
+    @Post("/register", "devices:register")
     async registerDevice(req: Request) {
         const body = await req.json() as { deviceId: string, publicKey: string };
         //device will be authenticated by its pubkey and will get immutable identifier when it first logs in.

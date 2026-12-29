@@ -1,17 +1,19 @@
-import { AdminController } from "./config.controller";
-import { ItemController } from "./items.controller";
-import { MenuController } from "./menu.controller";
-import { TXController } from "./tx.controller";
-import { UserController } from "./users.controller";
-import { DeviceController } from "./device.controller";
-import { CategoryController } from "./category.controler";
+import { AdminController } from "./config.controller.ts";
+import { ItemController } from "./items.controller.ts";
+import { MenuController } from "./menu.controller.ts";
+import { TXController } from "./tx.controller.ts";
+import { UserController } from "./users.controller.ts";
+import { DeviceController } from "./device.controller.ts";
+import { CategoryController } from "./category.controler.ts";
+import { RbacController } from "./rbac.controller.ts";
 
 export default [
     AdminController,
+    RbacController,
     ItemController,
     MenuController,
     TXController,
     UserController,
     DeviceController,
-    CategoryController
+    CategoryController,
 ];

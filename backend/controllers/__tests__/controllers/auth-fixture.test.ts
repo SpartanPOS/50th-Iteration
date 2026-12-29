@@ -1,50 +1,46 @@
-import { hash } from "crypto";
-import redis from "../../../redis.ts";
-import { DefaultRoles, User } from "../../../model/users.model.ts";
+import { hashPassword } from "../../../auth/password.ts";
+import { rbacService } from "../../../auth/rbac.service.ts";
+import { resetTestAuthStore } from "../../../auth/store.ts";
+import { User } from "../../../model/users.model.ts";
 import { UserController } from "../../users.controller.ts";
 
 let authTokensPromise: Promise<{ adminToken: string; cashierToken: string }> | null = null;
 
 async function seedUsers(): Promise<void> {
-    await redis.flushall();
+    resetTestAuthStore();
+    rbacService.resetInitializationFlag();
+    await rbacService.initialize();
 
-    const passwordHash = hash("sha256", "hashedpassword").toString();
+    const passwordHash = await hashPassword("HashedPass123");
 
     const admin = new User({
-        id: 1,
+        id: "user-admin-1",
         username: "admin",
         email: "admin@example.com",
-        role: DefaultRoles.admin,
-        extraPermissions: 0,
+        roles: ["admin"],
         passwordHash,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        lastTouched: new Date(),
-        lastTouchedBy: null as any,
+        isActive: true,
     });
 
     const cashier = new User({
-        id: 2,
+        id: "user-cashier-2",
         username: "cashier",
         email: "cashier@example.com",
-        role: DefaultRoles.cashier,
-        extraPermissions: 0,
+        roles: ["cashier"],
         passwordHash,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        lastTouched: new Date(),
-        lastTouchedBy: null as any,
+        isActive: true,
     });
 
     await admin.save();
     await cashier.save();
 }
 
-async function login(username: string, password: string, auth_level: number): Promise<string> {
+async function login(username: string, password: string): Promise<string> {
     const controller = new UserController();
     const req = new Request("http://localhost/users/auth/token", {
         method: "POST",
-        body: JSON.stringify({ username, password, auth_level }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
     });
 
     const res = await controller.generateToken(req);
@@ -53,7 +49,7 @@ async function login(username: string, password: string, auth_level: number): Pr
         throw new Error(`Failed to generate token for ${username}: ${res.status} ${body}`);
     }
 
-    const body = await res.json() as { token?: string };
+    const body = (await res.json()) as { token?: string };
     if (!body.token) {
         throw new Error(`Token missing from login response for ${username}`);
     }
@@ -66,8 +62,8 @@ export function getAuthTokens(): Promise<{ adminToken: string; cashierToken: str
         authTokensPromise = (async () => {
             await seedUsers();
             const [adminToken, cashierToken] = await Promise.all([
-                login("admin", "hashedpassword", 2),
-                login("cashier", "hashedpassword", 1),
+                login("admin", "HashedPass123"),
+                login("cashier", "HashedPass123"),
             ]);
             return { adminToken, cashierToken };
         })();

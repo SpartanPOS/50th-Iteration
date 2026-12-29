@@ -1,299 +1,243 @@
-import { Repository, Schema } from 'redis-om'
-import redis from '../redis.ts'
-import { randomUUIDv7 } from 'bun';
-import { verifyJWT } from '../jwt.ts';
-import { log } from '../index.ts';
-import { BaseModel } from './primitives/base.model.ts';
+import { randomUUID } from "crypto";
+import { getAuthStore } from "../auth/store.ts";
+import { rbacService } from "../auth/rbac.service.ts";
+import {
+    evaluatePermission,
+    normalizeIdentifier,
+    normalizePermissions,
+    type EffectivePermissions,
+    type RoleRecord,
+} from "../auth/permissions.ts";
 
-// Permission bit flags (4-byte hex: 32-bit integer)
-export const PermissionFlags = {
-    READ: 0x00000001,      // bit 0
-    WRITE: 0x00000002,     // bit 1
-    DELETE: 0x00000004,    // bit 2
-    ADMIN: 0x00000008,     // bit 3
-    MANAGE_USERS: 0x00000010,  // bit 4
-    MANAGE_ROLES: 0x00000020,  // bit 5
-    MANAGE_ITEMS: 0x00000040,  // bit 6
-    MANAGE_MENU: 0x00000080,   // bit 7
-    VIEW_REPORTS: 0x00000100,  // bit 8
-    EXPORT_DATA: 0x00000200,   // bit 9
-} as const;
+const USER_INDEX_KEY = "auth:users:index";
+const USER_ID_PREFIX = "auth:user:id:";
+const USER_NAME_PREFIX = "auth:user:username:";
 
-export const PermissionUtils = {
-    hasPermission: (permissions: number, flag: number): boolean => {
-        return (permissions & flag) === flag;
-    },
-    addPermission: (permissions: number, flag: number): number => {
-        return permissions | flag;
-    },
-    removePermission: (permissions: number, flag: number): number => {
-        return permissions & ~flag;
-    },
-    togglePermission: (permissions: number, flag: number): number => {
-        return permissions ^ flag;
-    },
-    getAllPermissions: (): number => {
-        return Object.values(PermissionFlags).reduce((acc, flag) => acc | flag, 0);
-    }
-};
-
-export interface IRole {
+export interface PublicUser {
     id: string;
-    name: string;
-    permissions: number;  // 32-bit hex: bit flags for permissions
-    createdAt: Date;
-    updatedAt: Date;
-    lastTouched: Date;
-    touchedBy: string[];  // Array of user IDs who last touched this role
-    authLevel: number;
-}
-
-export class DefaultRoles {
-    static readonly admin: Role = {
-        id: "019ece3c-368f-7000-ab47-19ef38690a74",
-        name: "Admin",
-        permissions: PermissionUtils.getAllPermissions(),  // All permissions
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        lastTouched: new Date(),
-        touchedBy: [],
-        authLevel: 1,
-    };
-    static readonly cashier: Role = {
-        id: "019ece3c-7ea0-7000-984c-733e852a2a01",
-        name: "Cashier",
-        permissions: PermissionFlags.READ | PermissionFlags.WRITE,  // Read and Write only
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        lastTouched: new Date(),
-        touchedBy: [],
-        authLevel: 0,
-    };
-
-    static getDefaultRoles(): Role[] {
-        return [DefaultRoles.cashier, DefaultRoles.admin];
-    }
-}
-
-export const roleSchema = new Schema('Role', {
-    id: { type: 'string', indexed: true },
-    name: { type: 'string' },
-    permissions: { type: 'number' },  // 32-bit hex permission flags
-    createdAt: { type: 'date' },
-    updatedAt: { type: 'date' },
-    lastTouched: { type: 'date' },
-    touchedBy: { type: 'number[]' },
-    authLevel: { type: 'number' },
-});
-
-export const roleRepository = new Repository(roleSchema, redis as any);
-if (process.env.NODE_ENV !== "test" && process.env.BUN_ENV !== "test") {
-    await roleRepository.createIndex();
-}
-
-class Role {
-    id!: string;
-    name!: string;
-    permissions!: number;  // 32-bit hex permission flags
-    createdAt!: Date;
-    updatedAt!: Date;
-    lastTouched!: Date;
-    touchedBy!: string[];
-    authLevel!: number;
-    entityId?: string;
-
-    protected repository?: Repository<any>;
-
-    constructor(
-        data?: Partial<IRole>
-    ) {
-        if (data) {
-            Object.assign(this, data);
-        }
-    }
-
-    static fromEntity(entity: any): Role {
-        return new Role({
-            id: entity.id,
-            name: entity.name,
-            permissions: entity.permissions,
-            createdAt: entity.createdAt,
-            updatedAt: entity.updatedAt,
-            lastTouched: entity.lastTouched,
-            touchedBy: entity.touchedBy,
-            authLevel: entity.authLevel,
-        });
-    }
-}
-
-export class Roles {
-    private static _roles: readonly Role[] = [
-        ...DefaultRoles.getDefaultRoles()
-    ];
-
-    static get roles(): readonly Role[] {
-        return this._roles;
-    }
-
-    static hasAuthLevel(authLevel: number): boolean {
-        return this._roles.some(role => role.authLevel === authLevel);
-    }
-
-    static async loadRoles() {
-        const dbRoles = (await roleRepository.search().returnAll()).map((e: any) => Role.fromEntity(e));
-        dbRoles.sort((a, b) => (a.authLevel ?? 0) - (b.authLevel ?? 0));
-        this._roles = Object.freeze(dbRoles);
-    }
-}
-
-
-
-export interface IUser {
-    id: number;
     username: string;
     email: string;
-    role: string; // Role name
-    extraPermissions: number;  // 32-bit hex: bit flags for additional permissions
+    roles: string[];
+    directPermissions: string[];
+    deniedPermissions: string[];
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+    lastTouched: string;
+    touchedBy: string | null;
+}
+
+export interface IUser {
+    id: string;
+    username: string;
+    email: string;
+    roles: string[];
+    directPermissions: string[];
+    deniedPermissions: string[];
     passwordHash: string;
-    createdAt: Date;
-    updatedAt: Date;
-    lastTouched: Date;
-    touchedBy: string | null;  // User ID of the last user who modified this user
-    entityId?: string;
+    isActive: boolean;
+    tokenVersion: number;
+    createdAt: string;
+    updatedAt: string;
+    lastTouched: string;
+    touchedBy: string | null;
 }
 
-export const userSchema = new Schema('User', {
-    id: { type: 'string', indexed: true },
-    username: { type: 'string' },
-    email: { type: 'string' },
-    role: { type: 'string' },
-    extraPermissions: { type: 'number' },  // 32-bit hex permission flags
-    passwordHash: { type: 'string' },
-    createdAt: { type: 'date' },
-    updatedAt: { type: 'date' },
-    lastTouched: { type: 'date' },
-    touchedBy: { type: 'string[]' },
-    entityId: { type: 'string' },
-});
+export type Role = RoleRecord;
 
-const userRepository = new Repository(userSchema, redis as any);
-if (process.env.NODE_ENV !== "test" && process.env.BUN_ENV !== "test") {
-    await userRepository.createIndex();
+export class Roles {
+    static async getRoles(): Promise<RoleRecord[]> {
+        return rbacService.listRoles();
+    }
+
+    static async getRole(name: string): Promise<RoleRecord | null> {
+        return rbacService.getRole(name);
+    }
+
+    static async loadRoles(): Promise<RoleRecord[]> {
+        await rbacService.initialize();
+        return rbacService.listRoles();
+    }
 }
 
-export class User extends BaseModel<User> {
-    username!: string;
-    email!: string;
-    role!: Role;
-    extraPermissions!: number;  // 32-bit hex permission flags
-    passwordHash!: string;
+export class User implements IUser {
+    id: string;
+    username: string;
+    email: string;
+    roles: string[];
+    directPermissions: string[];
+    deniedPermissions: string[];
+    passwordHash: string;
+    isActive: boolean;
+    tokenVersion: number;
+    createdAt: string;
+    updatedAt: string;
+    lastTouched: string;
+    touchedBy: string | null;
 
-    constructor(data?: Partial<User>) {
-        super(data, userRepository);
-        if (data) {
-            if (data.role === undefined) {
-                throw new Error("User role must be defined");
-            }
-            const normalizedRole: Role = typeof data.role === 'string'
-                ? (Roles.roles.find(r => r.name === data.role) ?? DefaultRoles.cashier)
-                : ((data.role as Role | null) ?? DefaultRoles.cashier);
+    constructor(data: Partial<IUser> & { username: string; passwordHash: string; role?: string | RoleRecord }) {
+        const now = new Date().toISOString();
+        this.id = data.id ? String(data.id) : randomUUID();
+        this.username = data.username.trim();
+        this.email = (data.email ?? "").trim();
 
-            Object.assign(this, data, { role: normalizedRole });
-        }
-    }
-
-
-    // Constructs a Class instance from a raw Redis OM Entity object
-    fromEntity(entity: any): User | null {
-        if (!entity) return null;
-
-        let parsedUser: User | null = null;
-
-        let parsedRole: any = null;
-        if (entity.role) {
-            try {
-                parsedRole = typeof entity.role === 'string' ? JSON.parse(entity.role) : entity.role;
-            } catch {
-                parsedRole = entity.role;
-            }
+        // Support both `roles: string[]` and legacy `role: string | RoleRecord`
+        if (Array.isArray(data.roles) && data.roles.length > 0) {
+            this.roles = Array.from(new Set(data.roles.map(normalizeIdentifier)));
+        } else if (typeof data.role === "string" && data.role.trim().length > 0) {
+            this.roles = [normalizeIdentifier(data.role)];
+        } else if (data.role && typeof data.role === "object" && "name" in data.role) {
+            this.roles = [normalizeIdentifier(data.role.name)];
+        } else {
+            this.roles = ["cashier"];
         }
 
-        const user = new User({
-            id: entity.id,
-            username: entity.username,
-            email: entity.email,
-            role: parsedRole,
-            extraPermissions: entity.extraPermissions,
-            passwordHash: entity.passwordHash,
-            createdAt: entity.createdAt,
-            updatedAt: entity.updatedAt,
-            lastTouched: entity.lastTouched,
-            touchedBy: parsedUser as any,
-        });
-        user.entityId = entity.entityId;
-        return user;
+        this.directPermissions = normalizePermissions(data.directPermissions ?? []);
+        this.deniedPermissions = normalizePermissions(data.deniedPermissions ?? []);
+        this.passwordHash = data.passwordHash;
+        this.isActive = data.isActive ?? true;
+        this.tokenVersion = typeof data.tokenVersion === "number" ? data.tokenVersion : 1;
+        this.createdAt = data.createdAt ? new Date(data.createdAt).toISOString() : now;
+        this.updatedAt = data.updatedAt ? new Date(data.updatedAt).toISOString() : now;
+        this.lastTouched = data.lastTouched ? new Date(data.lastTouched).toISOString() : now;
+        this.touchedBy = data.touchedBy ?? null;
     }
 
-    // Serializes the instance back into format suitable for Redis OM
-    toEntityData(): Record<string, any> {
+    static fromRecord(raw: IUser): User {
+        return new User(raw);
+    }
+
+    toRecord(): IUser {
         return {
             id: this.id,
             username: this.username,
             email: this.email,
-            role: this.role ? this.role.name : null,
-            extraPermissions: this.extraPermissions,
+            roles: [...this.roles],
+            directPermissions: [...this.directPermissions],
+            deniedPermissions: [...this.deniedPermissions],
             passwordHash: this.passwordHash,
+            isActive: this.isActive,
+            tokenVersion: this.tokenVersion,
             createdAt: this.createdAt,
             updatedAt: this.updatedAt,
             lastTouched: this.lastTouched,
-            touchedBy: this.touchedBy ? JSON.stringify(this.touchedBy) : null,
+            touchedBy: this.touchedBy,
         };
     }
 
-    static getByUsername(username: string): Promise<User | null> {
-        return userRepository.search().where('username').equals(username).return.first().then(entity => new User().fromEntity(entity));
+    /**
+     * Safe representation for API responses, logs, and Kafka events.
+     * NEVER includes passwordHash or tokenVersion.
+     */
+    toPublicJSON(): PublicUser {
+        return {
+            id: this.id,
+            username: this.username,
+            email: this.email,
+            roles: [...this.roles],
+            directPermissions: [...this.directPermissions],
+            deniedPermissions: [...this.deniedPermissions],
+            isActive: this.isActive,
+            createdAt: this.createdAt,
+            updatedAt: this.updatedAt,
+            lastTouched: this.lastTouched,
+            touchedBy: this.touchedBy,
+        };
     }
 
+    /**
+     * Prevents accidental serialization of passwordHash via JSON.stringify(user) or Response.json(user).
+     */
+    toJSON(): PublicUser {
+        return this.toPublicJSON();
+    }
 
-
-    // Instance Persistence Methods
     async save(): Promise<this> {
-        const data = this.toEntityData();
-        let savedEntity;
-
-        log.debug("Saving user: " + JSON.stringify(data, null, 2));
-
-        if (this.entityId) {
-            // Update existing
-            savedEntity = await userRepository.save(this.entityId, data);
-        } else {
-            // Create new
-            savedEntity = await userRepository.save(data);
-            this.entityId = savedEntity.entityId;
+        const store = getAuthStore();
+        const normalizedUsername = normalizeIdentifier(this.username);
+        const existingIdForUsername = await store.get(`${USER_NAME_PREFIX}${normalizedUsername}`);
+        if (existingIdForUsername && existingIdForUsername !== this.id) {
+            throw new Error(`Username '${this.username}' is already taken`);
         }
 
+        // If username changed on an existing user, remove the old username index entry
+        const existingRaw = await store.get(`${USER_ID_PREFIX}${this.id}`);
+        if (existingRaw) {
+            try {
+                const previous = JSON.parse(existingRaw) as IUser;
+                const prevName = normalizeIdentifier(previous.username);
+                if (prevName !== normalizedUsername) {
+                    await store.del(`${USER_NAME_PREFIX}${prevName}`);
+                }
+            } catch {
+                // Ignore parse error on previous value
+            }
+        }
+
+        this.updatedAt = new Date().toISOString();
+        this.lastTouched = this.updatedAt;
+
+        await store.set(`${USER_ID_PREFIX}${this.id}`, JSON.stringify(this.toRecord()));
+        await store.set(`${USER_NAME_PREFIX}${normalizedUsername}`, this.id);
+        await store.sAdd(USER_INDEX_KEY, this.id);
         return this;
     }
 
-
     async delete(): Promise<void> {
-        if (this.entityId) {
-            await userRepository.remove(this.entityId);
-            this.entityId = undefined;
+        const store = getAuthStore();
+        await store.del(`${USER_ID_PREFIX}${this.id}`);
+        await store.del(`${USER_NAME_PREFIX}${normalizeIdentifier(this.username)}`);
+        await store.sRem(USER_INDEX_KEY, this.id);
+    }
+
+    async getEffectivePermissions(): Promise<EffectivePermissions> {
+        return rbacService.resolveEffectiveForUser(
+            this.roles,
+            this.directPermissions,
+            this.deniedPermissions
+        );
+    }
+
+    async hasPermission(requiredPermission: string): Promise<boolean> {
+        if (!this.isActive) return false;
+        const effective = await this.getEffectivePermissions();
+        return evaluatePermission(effective, requiredPermission);
+    }
+
+    static async getById(id: string): Promise<User | null> {
+        if (!id) return null;
+        const raw = await getAuthStore().get(`${USER_ID_PREFIX}${id}`);
+        if (!raw) return null;
+        try {
+            return User.fromRecord(JSON.parse(raw) as IUser);
+        } catch {
+            return null;
         }
     }
 
-    // Permission checking helper
-    hasPermission(flag: number): boolean {
-        // Get the user's role permissions
-        log.trace(`Checking permission for user ${this.username}`);
-        log.trace(`User role: ${this.role.name}, extraPermissions: ${this.extraPermissions.toString(16)}, flag to check: ${flag.toString(16)}`);
-        log.trace(`User role: ${this.role.name}, extraPermissions: ${this.extraPermissions.toString(16)}, flag to check: ${flag.toString(16)}`);
-        const rolePermissions = Roles.roles.find(r => r.name === this.role.name)?.permissions ?? 0;
-        // Combine role permissions with extra permissions
-        const combinedPermissions = rolePermissions | this.extraPermissions;
-        // Check if the flag is set
-        log.trace(`Checking permission for user ${this.username}: rolePermissions=${rolePermissions.toString(16)}, extraPermissions=${this.extraPermissions.toString(16)}, combinedPermissions=${combinedPermissions.toString(16)}, flag=${flag.toString(16)}`);
-        return PermissionUtils.hasPermission(combinedPermissions, flag);
+    static async getByUsername(username: string): Promise<User | null> {
+        if (!username) return null;
+        const normalized = normalizeIdentifier(username);
+        const userId = await getAuthStore().get(`${USER_NAME_PREFIX}${normalized}`);
+        if (!userId) return null;
+        return User.getById(userId);
+    }
+
+    static async getAll(): Promise<User[]> {
+        const store = getAuthStore();
+        const ids = await store.sMembers(USER_INDEX_KEY);
+        const users: User[] = [];
+        for (const id of ids) {
+            const user = await User.getById(id);
+            if (user) {
+                users.push(user);
+            }
+        }
+        return users;
+    }
+
+    static async countActiveAdmins(): Promise<number> {
+        const users = await User.getAll();
+        return users.filter((u) => u.isActive && u.roles.includes("admin")).length;
     }
 }

@@ -161,8 +161,11 @@ function ItemsAvailable({ items, addToCart }: { items: Item[]; addToCart: (item:
 
     useEffect(() => {
         let cancelled = false;
+        const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
 
-        fetch('http://localhost:3000/categories/')
+        fetch('http://localhost:3000/categories/', {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
             .then((res) => (res.ok ? res.json() : []))
             .then((data: unknown) => {
                 if (cancelled || !Array.isArray(data)) {

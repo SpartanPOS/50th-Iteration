@@ -17,10 +17,13 @@ export default function MenuEditor() {
     const [menuItems, setMenuItems] = react.useState<{ id: string, name: string, price: number }[]>([]);
 
     async function getMenuItems(): Promise<{ id: string, name: string, price: number }[]> {
-        let data = await fetch("http://localhost:3000/items")
-            .then(res => res.json())
+        const token = localStorage.getItem('token');
+        let data = await fetch("http://localhost:3000/items", {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
+            .then(res => (res.ok ? res.json() : []))
             .then((data: { id: string, name: string, price: number }[]) => {
-                return data.map(item => { return { id: item.id, name: item.name, price: item.price } });
+                return Array.isArray(data) ? data.map(item => { return { id: item.id, name: item.name, price: item.price } }) : [];
             });
 
         setEditingField(

@@ -53,7 +53,7 @@ function LockScreen() {
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ username: username, password: password, auth_level: 1 }),
+            body: JSON.stringify({ username: username, password: password }),
         }).then(response => {
             if (response.ok) {
                 response.json().then(data => {

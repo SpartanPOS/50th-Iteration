@@ -12,10 +12,17 @@ function Store() {
 	const [sampleItems, setSampleItems] = useState<Item[]>([]);
 	const [showPayScreen, setShowPayScreen] = useState(false);
 
+	const getAuthHeaders = (): Record<string, string> => {
+		const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+		return token ? { Authorization: `Bearer ${token}` } : {};
+	};
+
 	useEffect(() => {
 		let cancelled = false;
 
-		fetch('http://localhost:3000/items')
+		fetch('http://localhost:3000/items', {
+			headers: getAuthHeaders(),
+		})
 			.then(response => (response.ok ? response.json() : []))
 			.then(items => {
 				if (!cancelled && Array.isArray(items)) {
@@ -87,6 +94,7 @@ function Store() {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
+				...getAuthHeaders(),
 			},
 			body: JSON.stringify({
 				amount: 1000,
@@ -107,6 +115,7 @@ function Store() {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
+					...getAuthHeaders(),
 				},
 				body: JSON.stringify({
 					payment_intent_id: intentData.data,
@@ -119,6 +128,7 @@ function Store() {
 				method: 'POST',
 				headers: {
 				'Content-Type': 'application/json',
+				...getAuthHeaders(),
 				},
 				body: JSON.stringify({
 				payment_intent_id: intentData.data,

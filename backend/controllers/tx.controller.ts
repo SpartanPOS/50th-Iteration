@@ -9,34 +9,48 @@ import { Stripe  } from "stripe";
 import { error } from "console";
 import { BaseController } from "./primitives/base.controller";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-    typescript: true,
-});
+let _stripe: Stripe | null = null;
+function getStripe(): Stripe {
+    if (!_stripe) {
+        const key = process.env.STRIPE_SECRET_KEY;
+        if (!key) {
+            throw new Error("STRIPE_SECRET_KEY is not configured");
+        }
+        _stripe = new Stripe(key, { typescript: true });
+    }
+    return _stripe;
+}
 
 
 @Controller('/tx')
 export class TXController extends BaseController {
-    readerId: Promise<string>;
+    private _readerIdPromise: Promise<string> | null = null;
 
     constructor() {
         super({ topic: 'tx' });
-        this.readerId = stripe.terminal.readers.list({ limit: 1 }).then((readers) => {
-            if (!readers || readers.data.length === 0) {
-                throw new Error("No readers found");
-            }
+    }
 
-            return readers.data[0]?.id || "";
-        }).catch((error) => {
-            log.error("Error fetching reader ID: " + error);
-            throw new Error("Error fetching reader ID: " + error);
-        });
+    get readerId(): Promise<string> {
+        if (!this._readerIdPromise) {
+            this._readerIdPromise = getStripe().terminal.readers.list({ limit: 1 }).then((readers) => {
+                if (!readers || readers.data.length === 0) {
+                    throw new Error("No readers found");
+                }
+                return readers.data[0]?.id || "";
+            }).catch((error) => {
+                log.error("Error fetching reader ID: " + error);
+                this._readerIdPromise = null;
+                throw new Error("Error fetching reader ID: " + error);
+            });
+        }
+        return this._readerIdPromise;
     }
 
     protected transactions = new Map<string, any>();
 
     async newTx(): Promise<string> {
 
-        let intent = await stripe.paymentIntents.create({
+        let intent = await getStripe().paymentIntents.create({
             amount: 1000,
             currency: 'usd',
             payment_method_types: ['card_present'],
@@ -62,7 +76,7 @@ export class TXController extends BaseController {
         }
     }
 
-    @Post("/new", 0)
+    @Post("/new", "tx:create")
     async getNewTx(req: Request): Promise<Response> {
         try {
             const txId = await this.newTx();
@@ -73,7 +87,7 @@ export class TXController extends BaseController {
         }
     }
 
-    @Post("/process", 0)
+    @Post("/process", "tx:process")
     async processTx(req: Request): Promise<Response> {
         const data = await req.json() as { payment_intent_id: string, reader_id: string };
         log.withMetadata({ data }).trace('Processing transaction');
@@ -82,7 +96,7 @@ export class TXController extends BaseController {
         while (true) {
                 attempt++;
                 try {
-                const reader = await stripe.terminal.readers.processPaymentIntent(
+                const reader = await getStripe().terminal.readers.processPaymentIntent(
                     await this.readerId,
                     { payment_intent: data.payment_intent_id }
                 );
@@ -96,7 +110,7 @@ export class TXController extends BaseController {
                     await Bun.sleep(1000);
 
                     const updatedReader =
-                        await stripe.terminal.readers.retrieve(await this.readerId);
+                        await getStripe().terminal.readers.retrieve(await this.readerId);
 
                     if (!("action" in updatedReader)) {
                         return Response.json({ error: "Reader was deleted" }, { status: 502 });
@@ -111,7 +125,7 @@ export class TXController extends BaseController {
                         { status: 502 }
                     );
                 }
-                await stripe.paymentIntents.capture(data.payment_intent_id);
+                await getStripe().paymentIntents.capture(data.payment_intent_id);
                 return Response.json(
                     { success: true, reader: currentReader },
                     { status: 200 }
@@ -134,7 +148,7 @@ export class TXController extends BaseController {
                     case "intent_invalid_state":
                     // Check PaymentIntent status because it's not ready to be processed. It might have been already
                     // successfully processed or canceled.
-                        const paymentIntent = await stripe.paymentIntents.retrieve(
+                        const paymentIntent = await getStripe().paymentIntents.retrieve(
                             data.payment_intent_id
                         );
                         console.log(
@@ -148,10 +162,16 @@ export class TXController extends BaseController {
         }
     }
 
-    @Post("/simulate", 0)
+    @Post("/simulate", "tx:simulate")
     async simulateTx(req: Request): Promise<Response> {
+        if (process.env.NODE_ENV === "production") {
+            return Response.json(
+                { error: "Transaction simulation is disabled in production" },
+                { status: 403 }
+            );
+        }
         const data = await req.json() as { payment_intent_id: string, card_number: string, reader_id: string };
-        const reader = await stripe.testHelpers.terminal.readers.presentPaymentMethod(
+        const reader = await getStripe().testHelpers.terminal.readers.presentPaymentMethod(
         await this.readerId,
         {
         card_present: {

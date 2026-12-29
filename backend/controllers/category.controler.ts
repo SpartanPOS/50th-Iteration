@@ -9,7 +9,7 @@ export class CategoryController extends BaseController {
         super({ topic: "categories" });
     }
 
-    @Get("/", 0)
+    @Get("/", "categories:read")
     async getAllCategories() {
         try {
             const categories = await Category.getAll();
