@@ -3,39 +3,20 @@
 @source "../node_modules/flowbite";
 
 :root {
-  --topbar-height: 60px; /* Adjust based on actual Topbar height */
+  --topbar-height: 60px;
 }
 
-html, body {
-  /* Set a hard limit to the viewport dimensions */
+html,
+body {
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
-  
-  /* Remove default margins and padding */
   margin: 0;
   padding: 0;
-  
-  /* Prevent the entire page from scrolling */
   overflow: hidden;
-  
-  /* Modern fix for mobile browser address bars */
-  height: 100dvh; 
-    @apply bg-white dark:bg-gray-950;
-
-  @media (prefers-color-scheme: dark) {
-    color-scheme: dark;
-  }
+  background-color: #f8fafc;
+  color: #0f172a;
 }
-
-a:active,
-a:focus,
-input,
-input:active,
-input:focus {
-    outline: 0;
-    outline-style:none;
-    outline-width:0;
-}  
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif,
@@ -44,32 +25,11 @@ input:focus {
 
 .lock-screen {
   position: fixed;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0, 0, 0); /* Semi-transparent background */
+  inset: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 9999; /* Ensure it's on top of other elements */
+  background: radial-gradient(circle at top, rgba(30, 41, 59, 0.96), rgba(2, 6, 23, 0.98));
+  backdrop-filter: blur(8px);
+  z-index: 9999;
 }
-
-.lock-screen > input {
-  padding: 0.5rem;
-  font-size: 1rem;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  color:#ccc
-}
-
-@media (prefers-color-scheme: dark) {
-  input {
-    border: 5px solid #aaa;
-    color:#222
-  }
-}
-

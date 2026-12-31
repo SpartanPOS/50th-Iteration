@@ -8,6 +8,10 @@ import {
 } from "react-router";
 
 import Topbar from "./components/topbar";
+import LockScreen from "./store/lock";
+import { AuthProvider } from "./context/auth";
+import { ToastProvider } from "./context/toast";
+import { FeatureModalProvider } from "./context/feature-modal";
 
 import type { Route } from "./+types/root";
 import "./app.css";
@@ -34,11 +38,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Meta />
         <Links />
       </head>
-      <body >
-        <div >
-          <Topbar />
-          {children}
-        </div>
+      <body className="bg-slate-50 text-slate-900 font-sans antialiased">
+        <AuthProvider>
+          <ToastProvider>
+            <FeatureModalProvider>
+              <div className="h-dvh w-screen flex flex-col overflow-hidden">
+                <Topbar />
+                <LockScreen />
+                <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
+              </div>
+            </FeatureModalProvider>
+          </ToastProvider>
+        </AuthProvider>
 
         <ScrollRestoration />
         <Scripts />
@@ -69,10 +80,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 
   return (
     <main className="pt-16 p-4 container mx-auto">
-      <h1>{message}</h1>
-      <p>{details}</p>
+      <h1 className="text-2xl font-bold text-slate-900">{message}</h1>
+      <p className="text-slate-600 mt-2">{details}</p>
       {stack && (
-        <pre className="w-full p-4 overflow-x-auto">
+        <pre className="w-full p-4 mt-4 rounded-xl bg-slate-900 text-slate-100 overflow-x-auto text-xs">
           <code>{stack}</code>
         </pre>
       )}

@@ -1,109 +1,164 @@
-import React, { useState } from 'react';
-import Button from './base/Button';
+import React, { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router";
+import { useAuth } from "~/context/auth";
 
-function Navbar({ isOpen, menuId }: { isOpen: boolean; menuId: string }) {
-  return (
-    <div className={`${isOpen ? 'block' : 'hidden'} h-screen border-r-amber-600 rounded-r-lg absolute left-0 top-full bg-amber-950 z-10 w-full`} id={menuId}>
-      <ul className='flex flex-col font-medium mt-4 pt-4  bg-inherit'>
-        <li>
-          <a href='#' className='block py-2 px-3 text-white bg-brand rounded md:bg-transparent md:text-fg-brand md:p-0' aria-current='page'>Home</a>
-        </li>
-        <li>
-          <a href='/menu-editor' className='block py-2 px-3 text-heading rounded hover:bg-neutral-tertiary md:hover:bg-transparent md:border-0 md:hover:text-fg-brand md:p-0 md:dark:hover:bg-transparent'>Menu Editor</a>
-        </li>
-        <li>
-          <a href='#' className='block py-2 px-3 text-heading rounded hover:bg-neutral-tertiary md:hover:bg-transparent md:border-0 md:hover:text-fg-brand md:p-0 md:dark:hover:bg-transparent'>Pricing</a>
-        </li>
-        <li>
-          <a href='#' className='block py-2 px-3 text-heading rounded hover:bg-neutral-tertiary md:hover:bg-transparent md:border-0 md:hover:text-fg-brand md:p-0 md:dark:hover:bg-transparent'>Contact</a>
-        </li>
-      </ul>
-    </div>
-  );
+const NAV_LINKS = [
+    { to: "/", label: "POS Register", description: "Active sales terminal & cart" },
+    { to: "/menu-editor", label: "Menu Editor", description: "Catalog items & fixed/feature prices" },
+    { to: "/features", label: "Feature Studio", description: "Configure feat:<kind>:<uuid> modules & side actions" },
+];
+
+function formatRoleLabel(roles: string[]): string {
+    if (!roles || roles.length === 0) return "Operator";
+    const primary = roles[0];
+    return primary.charAt(0).toUpperCase() + primary.slice(1);
 }
 
-function TopbarLeft() {
-  const [isOpen, setIsOpen] = useState(false);
+function TopbarClock() {
+    const [timeText, setTimeText] = useState<string>("");
 
-  const menuId = 'navbar-hamburger';
+    useEffect(() => {
+        const update = () => setTimeText(new Date().toLocaleTimeString());
+        update();
+        const timer = setInterval(update, 1000);
+        return () => clearInterval(timer);
+    }, []);
 
-  return (
-    <div className='topbar-left'>
-      <nav className='bg-neutral-secondary-soft w-full top-0 start-0'>
-        <div className='relative max-w-xl flex flex-wrap items-center justify-between mx-auto bg-transparent'>
-          <button
-            type='button'
-            onClick={() => {setIsOpen(previous => !previous);
-}}
-            className='inline-flex items-center w-10 h-10 justify-center text-sm text-body rounded-base hover:bg-neutral-tertiary hover:text-heading focus:outline-none focus:ring-2 focus:ring-neutral-tertiary'
-            aria-controls={menuId}
-            aria-expanded={isOpen}
-          >
-
-            <span className='sr-only'>Open main menu</span>
-            <svg className='w-6 h-6' aria-hidden='true' xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' viewBox='0 0 24 24'><path stroke='currentColor' strokeLinecap='round' strokeWidth='2' d='M5 7h14M5 12h14M5 17h14' /></svg>
-          </button>
-          <Navbar isOpen={isOpen} menuId={menuId} />
+    return (
+        <div className="text-sm sm:text-base font-medium tracking-wide text-slate-100 tabular-nums select-none">
+            {timeText || "--:--:--"}
         </div>
-      </nav>
-
-    </div>
-  );
-}
-
-function TopbarCenter() {
-  const [time, setTime] = useState<Date | null>(null);
-
-  React.useEffect(() => {
-    setTime(new Date());
-    const timer = setInterval(() => {
-      setTime(new Date());
-    }, 1000);
-
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
-
-  return (
-    <div className='topbar-center'>
-      {/* Clock in topbar with client-only updating time to avoid SSR hydration mismatches */}
-      <div className='clock p-2 text-center text-heading font-medium'>
-        {time ? time.toLocaleTimeString() : '\u00A0'}
-      </div>
-    </div>
-  );
-}
-
-function TopbarRight() {
-  return (
-    <div className='topbar-right'>
-      {/* Logout and user icon */}
-      <div className='user-actions flex items-center justify-end gap-4'>
-        <Button className='logout-btn text-heading hover:text-fg-brand'>Logout</Button>
-        <div className='user-icon w-8 h-8 rounded-full bg-neutral-secondary-soft flex items-center justify-center text-heading'>
-          <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='w-4 h-4'>
-            <path strokeLinecap='round' strokeLinejoin='round' d='M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21c-2.676 0-5.216-.584-7.499-1.882z' />
-          </svg>
-        </div>
-      </div>
-
-    </div>
-  );
+    );
 }
 
 export default function Topbar() {
-  return (
-    <div className='topbar flex  w-full'>
-      <div className='flex-1'>
-        <TopbarLeft />
-      </div>
-      <div className='flex-1'>
-        <TopbarCenter />
-      </div>
-      <div className='flex-1'>
-        <TopbarRight />
-      </div>
-    </div>
-  );
+    const [menuOpen, setMenuOpen] = useState(false);
+    const location = useLocation();
+    const { user, lock, logout } = useAuth();
+
+    useEffect(() => {
+        setMenuOpen(false);
+    }, [location.pathname]);
+
+    useEffect(() => {
+        if (!menuOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setMenuOpen(false);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [menuOpen]);
+
+    return (
+        <header className="relative h-[60px] w-full bg-slate-900 border-b border-slate-800 text-slate-100 flex items-center justify-between px-4 z-40">
+            {/* Left: Menu trigger + Brand */}
+            <div className="flex items-center gap-3 min-w-0">
+                <button
+                    type="button"
+                    onClick={() => setMenuOpen((prev) => !prev)}
+                    aria-expanded={menuOpen}
+                    aria-controls="pos-nav-drawer"
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                >
+                    <span className="sr-only">Toggle navigation menu</span>
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        {menuOpen ? (
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        ) : (
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                        )}
+                    </svg>
+                </button>
+                <Link to="/" className="flex items-center gap-2 font-semibold text-base tracking-tight text-white hover:text-indigo-200 transition">
+                    <span>50th POS</span>
+                </Link>
+                <nav className="hidden md:flex items-center gap-1 ml-3">
+                    {NAV_LINKS.map((item) => {
+                        const active = location.pathname === item.to;
+                        return (
+                            <Link
+                                key={item.to}
+                                to={item.to}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                                    active
+                                        ? "bg-slate-800 text-white"
+                                        : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/60"
+                                }`}
+                            >
+                                {item.label}
+                            </Link>
+                        );
+                    })}
+                </nav>
+            </div>
+
+            {/* Center: Live Clock */}
+            <div className="absolute left-1/2 -translate-x-1/2 hidden sm:block">
+                <TopbarClock />
+            </div>
+
+            {/* Right: Operator Pill + Lock + Logout */}
+            <div className="flex items-center gap-2.5">
+                {user && (
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800 border border-slate-700/80 text-xs">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        <span className="font-medium text-slate-100">{user.username}</span>
+                        <span className="text-slate-400">({formatRoleLabel(user.roles)})</span>
+                    </div>
+                )}
+
+                <button
+                    type="button"
+                    onClick={lock}
+                    title="Lock Terminal"
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-700 border border-slate-700/80 transition cursor-pointer"
+                >
+                    Lock
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => void logout()}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-100 hover:bg-rose-600/20 hover:text-rose-200 hover:border-rose-500/50 bg-slate-800 border border-slate-700 transition cursor-pointer"
+                >
+                    Logout
+                </button>
+            </div>
+
+            {/* Slide-down / Drawer Navigation */}
+            {menuOpen && (
+                <>
+                    <div
+                        className="fixed inset-0 top-[60px] bg-slate-950/50 backdrop-blur-[1px] z-30"
+                        onClick={() => setMenuOpen(false)}
+                    />
+                    <div
+                        id="pos-nav-drawer"
+                        className="fixed left-0 top-[60px] bottom-0 w-72 bg-slate-900 border-r border-slate-800 shadow-2xl p-4 z-40 flex flex-col gap-2"
+                    >
+                        <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-400 px-2 pb-1">
+                            Navigation
+                        </div>
+                        {NAV_LINKS.map((item) => {
+                            const active = location.pathname === item.to;
+                            return (
+                                <Link
+                                    key={item.to}
+                                    to={item.to}
+                                    className={`block rounded-xl px-3.5 py-3 transition border ${
+                                        active
+                                            ? "bg-indigo-600/20 border-indigo-500/60 text-white"
+                                            : "bg-slate-800/40 border-transparent hover:bg-slate-800 text-slate-200"
+                                    }`}
+                                >
+                                    <div className="text-sm font-semibold">{item.label}</div>
+                                    <div className="text-xs text-slate-400 mt-0.5">{item.description}</div>
+                                </Link>
+                            );
+                        })}
+                    </div>
+                </>
+            )}
+        </header>
+    );
 }

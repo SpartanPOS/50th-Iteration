@@ -1,34 +1,22 @@
-/* Grid with 1 column 2 parts, 1 column 5 parts of the whole screen */
-/* 1st column: 8 rows (Cart) + 2 rows (Actions) */
-
+/* 2-column POS Grid: Left column = Cart + SideActions, Right column = Main Catalog/Editor */
 .grid {
     display: grid;
-    grid-template-columns: 2fr 5fr;
-    /* Defines 10 total unit rows */
+    grid-template-columns: minmax(320px, 2fr) 5fr;
     grid-template-rows: 1fr auto;
-    height: calc(100vh - var(--topbar-height, 60px)); /* Account for Topbar */
-    overflow: hidden; /* Prevent grid itself from scrolling */
-
+    height: calc(100dvh - var(--topbar-height, 60px));
+    overflow: hidden;
+    background-color: #f8fafc;
 }
 
-.grid > * {
-    border: 1px solid #ccc;
-}
-
-/* --- New Placement Rules --- */
-
-
-
-/* 2. SideActions: Bottom-Left (Spans last 2 rows) */
 .sideActions {
     grid-column: 1;
     grid-row: 2;
-    min-height: min-content; /* Ensure it stays at its natural size */
+    min-height: min-content;
 }
 
-/* 3. ItemsAvailable (Col 2): Single span from top to bottom */
 .mainView {
     grid-column: 2;
-    /* "1 / -1" means start at line 1 and end at the very last line */
-    grid-row: 1 / -1; 
+    grid-row: 1 / -1;
+    min-height: 0;
+    overflow: hidden;
 }

@@ -112,7 +112,7 @@ export async function authenticateRequest(req: Request): Promise<AuthenticateRes
 
 export type AuthorizeResult =
     | { ok: true; auth: AuthContext | null }
-    | { ok: false; response: Response };
+    | { ok: false; response: Response; auth?: AuthContext | null };
 
 export async function authorizeRequest(
     req: Request,
@@ -126,6 +126,7 @@ export async function authorizeRequest(
     if (!authResult.ok) {
         return {
             ok: false,
+            auth: null,
             response: Response.json(
                 { error: authResult.error },
                 { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="pos-api"' } }
@@ -145,6 +146,7 @@ export async function authorizeRequest(
         if (!permitted) {
             return {
                 ok: false,
+                auth: authResult.auth,
                 response: Response.json(
                     { error: "Forbidden: Insufficient permissions" },
                     { status: 403 }

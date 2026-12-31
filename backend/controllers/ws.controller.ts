@@ -10,7 +10,7 @@ export interface WSClientData {
 const clients = new Set<ServerWebSocket<WSClientData>>();
 
 // Topics that should never be broadcast over general WebSockets (security-sensitive audit/auth topics)
-const RESTRICTED_BROADCAST_TOPICS = new Set(["users", "rbac"]);
+const RESTRICTED_BROADCAST_TOPICS = new Set(["users", "rbac", "audit"]);
 
 const isTestEnv = process.env.NODE_ENV === "test" || process.env.BUN_ENV === "test";
 
