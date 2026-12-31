@@ -1,16 +1,47 @@
 import { Category } from "./category.model";
 import { Schema, Repository } from "redis-om";
 import redis from "../redis";
-import { BaseModel } from "./primitives/base.model";
-import { baseSchema } from "./primitives/base.model";
+import { BaseModel, baseSchema } from "./primitives/base.model";
 import * as z from "zod";
+import {
+    isFeatureRef,
+    resolvableSchema,
+    type FeatureRef,
+    type Resolvable,
+} from "../features/contracts.ts";
 
-const ItemDBSchema = baseSchema.extend({
+export type ItemPrice = Resolvable<number, "price">;
+
+export function serializeItemPrice(price: ItemPrice | undefined): string {
+    if (typeof price === "string" && isFeatureRef(price, "price")) {
+        return price;
+    }
+    const numeric = typeof price === "number" ? price : Number(price ?? 0);
+    return Number.isFinite(numeric) ? String(numeric) : "0";
+}
+
+export function deserializeItemPrice(raw: unknown): ItemPrice {
+    if (typeof raw === "string" && isFeatureRef(raw, "price")) {
+        return raw;
+    }
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+        return raw;
+    }
+    const parsed = Number(raw ?? 0);
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export const itemPriceSchema = resolvableSchema(
+    z.number().min(0, { message: "Price must be a non-negative number" }),
+    "price"
+);
+
+export const ItemDBSchema = baseSchema.extend({
     category: z.union([z.string(), z.instanceof(Category)]),
     name: z.string()
         .min(1, { message: "Name cannot be empty" })
         .max(100, { message: "Name cannot exceed 100 characters" }),
-    price: z.number().min(0, { message: "Price must be a non-negative number" }),
+    price: itemPriceSchema,
     description: z.string().optional(),
     sku: z.string().default("MISC-" + Math.floor(Math.random() * 10000).toString()),
 });
@@ -22,7 +53,7 @@ const itemSchema = new Schema("Item", {
     name: { type: "string" },
     category: { type: "string" },
     description: { type: "string" },
-    price: { type: "number" },
+    price: { type: "string" },
     sku: { type: "string" },
     createdAt: { type: "date" },
     updatedAt: { type: "date" },
@@ -41,7 +72,7 @@ export class Item extends BaseModel<Item> {
     category!: Category;
     sku!: string;
     description!: string;
-    price!: number;
+    price!: ItemPrice;
 
     constructor(data?: Partial<Item>) {
         super(data, itemRepository);
@@ -59,7 +90,7 @@ export class Item extends BaseModel<Item> {
             category: entity.category,
             sku: entity.sku,
             description: entity.description,
-            price: entity.price,
+            price: deserializeItemPrice(entity.price),
             createdAt: entity.createdAt,
             updatedAt: entity.updatedAt,
             lastTouched: entity.lastTouched,
@@ -75,7 +106,7 @@ export class Item extends BaseModel<Item> {
             name: this.name,
             category: this.category,
             description: this.description,
-            price: this.price,
+            price: serializeItemPrice(this.price),
             sku: this.sku,
             createdAt: this.createdAt,
             updatedAt: this.updatedAt,
@@ -114,3 +145,5 @@ export class Item extends BaseModel<Item> {
         }
     }
 }
+
+export type { FeatureRef };

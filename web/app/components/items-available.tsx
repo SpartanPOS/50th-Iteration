@@ -1,6 +1,11 @@
-
 import { useEffect, useState } from 'react';
 import gridStyles from './styling/Grid.module.css';
+import {
+    formatCatalogPriceLabel,
+    isFeatureRef,
+    type FeatureCatalogCache,
+    type ItemPrice,
+} from '~/features';
 
 export interface Category {
     id: string;
@@ -12,7 +17,7 @@ export interface Item {
     name: string;
     category: string | { id: string; name?: string };
     quantity?: number;
-    price: number;
+    price: ItemPrice;
 }
 
 function getItemCategory(item: Item): string | undefined {
@@ -23,7 +28,15 @@ function getItemCategory(item: Item): string | undefined {
     return item.category?.id ?? item.category?.name;
 }
 
-function ItemElement({ item, addToCart }: { item: Item; addToCart: (item: Item) => void }) {
+function ItemElement({
+    item,
+    addToCart,
+    featureCache,
+}: {
+    item: Item;
+    addToCart: (item: Item) => void | Promise<void>;
+    featureCache?: FeatureCatalogCache;
+}) {
     const style: React.CSSProperties = {
         border: '1px solid #ccc',
         borderRadius: '8px',
@@ -34,19 +47,27 @@ function ItemElement({ item, addToCart }: { item: Item; addToCart: (item: Item) 
         flexDirection: 'column',
     };
 
-    const price = typeof item.price === 'number' ? item.price : Number(item.price ?? 0);
+    const isDynamic = isFeatureRef(item.price, 'price');
+    const priceLabel = formatCatalogPriceLabel(item.price, featureCache);
 
     return (
-        <div style={style} onClick={() => addToCart(item)}>
-            <h3>{item.name}</h3>
-            <div className='text-xs flex gap-4'>
+        <div style={style} onClick={() => void addToCart(item)}>
+            <div className='flex items-center justify-between gap-2'>
+                <h3>{item.name}</h3>
+                {isDynamic && (
+                    <span className='text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium'>
+                        Feature
+                    </span>
+                )}
+            </div>
+            <div className='text-xs flex gap-4 mt-1'>
                 {item.quantity !== undefined && (
                     <div>
                         <span>Quantity: <br />{item.quantity}</span>
                     </div>
                 )}
                 <div>
-                    <span>Price: <br /> ${price.toFixed(2)}</span>
+                    <span>Price: <br /> {priceLabel}</span>
                 </div>
             </div>
         </div>
@@ -100,11 +121,13 @@ function CategoryPanel({
     categories,
     activeCategory,
     addToCart,
+    featureCache,
 }: {
     items: Item[];
     categories: Category[];
     activeCategory: string;
-    addToCart: (item: Item) => void;
+    addToCart: (item: Item) => void | Promise<void>;
+    featureCache?: FeatureCatalogCache;
 }) {
     const gridStyle: React.CSSProperties = {
         display: 'grid',
@@ -118,7 +141,12 @@ function CategoryPanel({
         return (
             <div className="mt-4" style={gridStyle}>
                 {items.map((item) => (
-                    <ItemElement key={item.id} item={item} addToCart={addToCart} />
+                    <ItemElement
+                        key={item.id}
+                        item={item}
+                        addToCart={addToCart}
+                        featureCache={featureCache}
+                    />
                 ))}
             </div>
         );
@@ -146,7 +174,12 @@ function CategoryPanel({
                         className={isActive ? 'grid grid-cols-5 gap-4 auto-rows-[minmax(100px,auto)]' : 'hidden'}
                     >
                         {categoryItems.map((item) => (
-                            <ItemElement key={item.id} item={item} addToCart={addToCart} />
+                            <ItemElement
+                                key={item.id}
+                                item={item}
+                                addToCart={addToCart}
+                                featureCache={featureCache}
+                            />
                         ))}
                     </div>
                 );
@@ -155,7 +188,15 @@ function CategoryPanel({
     );
 }
 
-function ItemsAvailable({ items, addToCart }: { items: Item[]; addToCart: (item: Item) => void }) {
+function ItemsAvailable({
+    items,
+    addToCart,
+    featureCache,
+}: {
+    items: Item[];
+    addToCart: (item: Item) => void | Promise<void>;
+    featureCache?: FeatureCatalogCache;
+}) {
     const [categories, setCategories] = useState<Category[]>([]);
     const [activeCategory, setActiveCategory] = useState('');
 
@@ -206,6 +247,7 @@ function ItemsAvailable({ items, addToCart }: { items: Item[]; addToCart: (item:
                 categories={categories}
                 activeCategory={activeCategory}
                 addToCart={addToCart}
+                featureCache={featureCache}
             />
         </div>
     );

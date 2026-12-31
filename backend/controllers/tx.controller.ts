@@ -5,9 +5,35 @@ import { kafka } from "../events/kafka";
 import { randomUUIDv7 } from "bun";
 import type { Producer } from "kafkajs";
 import { Partitioners } from "kafkajs";
-import { Stripe  } from "stripe";
+import { Stripe } from "stripe";
 import { error } from "console";
 import { BaseController } from "./primitives/base.controller";
+import { items as itemCatalog } from "../model/items.model.ts";
+import { getRequestAuth, type AuthContext } from "../auth/middleware.ts";
+import { evaluatePermission } from "../auth/permissions.ts";
+import { FeatureError, FeatureForbiddenError, resolveItemPrice } from "../features/index.ts";
+
+export interface TxCartItemInput {
+    itemId: string;
+    quantity?: number;
+    featureInput?: Record<string, unknown>;
+}
+
+export interface ComputedTxTotal {
+    amountCents: number;
+    subtotalDollars: number;
+    discountDollars: number;
+    totalDollars: number;
+    lineTotals: Array<{
+        itemId: string;
+        name: string;
+        quantity: number;
+        unitPrice: number;
+        totalPrice: number;
+        isFeature: boolean;
+        displayLabel?: string;
+    }>;
+}
 
 let _stripe: Stripe | null = null;
 function getStripe(): Stripe {
@@ -48,10 +74,79 @@ export class TXController extends BaseController {
 
     protected transactions = new Map<string, any>();
 
-    async newTx(): Promise<string> {
+    /**
+     * Authoritatively computes transaction totals on the backend by resolving every
+     * item's fixed price or `feat:price:<uuid>` module ref.
+     */
+    async computeAuthoritativeTotal(
+        cartItems: TxCartItemInput[],
+        discountPercent: number = 0,
+        auth: AuthContext | null = null
+    ): Promise<ComputedTxTotal> {
+        if (discountPercent > 0) {
+            if (!auth || !evaluatePermission(auth.effectivePermissions, "tx:discount")) {
+                throw new FeatureForbiddenError(
+                    "Missing 'tx:discount' permission to apply transaction discount"
+                );
+            }
+        }
+
+        const clampedDiscount = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+        const lineTotals: ComputedTxTotal["lineTotals"] = [];
+        let subtotalDollars = 0;
+
+        for (const entry of cartItems) {
+            const catalogItem = await itemCatalog.getById(String(entry.itemId));
+            if (!catalogItem) {
+                throw new FeatureError(
+                    `Item '${entry.itemId}' not found while computing transaction total`,
+                    404,
+                    "ITEM_NOT_FOUND"
+                );
+            }
+
+            const quantity =
+                typeof entry.quantity === "number" && entry.quantity > 0 ? entry.quantity : 1;
+
+            const resolved = await resolveItemPrice(catalogItem.price, {
+                itemId: catalogItem.id,
+                itemName: catalogItem.name,
+                quantity,
+                input: entry.featureInput,
+                auth,
+            });
+
+            subtotalDollars += resolved.totalPrice;
+            lineTotals.push({
+                itemId: catalogItem.id,
+                name: catalogItem.name,
+                quantity,
+                unitPrice: resolved.unitPrice,
+                totalPrice: resolved.totalPrice,
+                isFeature: resolved.isFeature,
+                displayLabel: resolved.displayLabel,
+            });
+        }
+
+        subtotalDollars = Math.round(subtotalDollars * 100) / 100;
+        const discountDollars = Math.round(subtotalDollars * (clampedDiscount / 100) * 100) / 100;
+        const totalDollars = Math.max(0, Math.round((subtotalDollars - discountDollars) * 100) / 100);
+        const amountCents = Math.round(totalDollars * 100);
+
+        return {
+            amountCents,
+            subtotalDollars,
+            discountDollars,
+            totalDollars,
+            lineTotals,
+        };
+    }
+
+    async newTx(amountCents: number = 1000): Promise<string> {
+        const safeAmount = Number.isFinite(amountCents) && amountCents > 0 ? Math.round(amountCents) : 1000;
 
         let intent = await getStripe().paymentIntents.create({
-            amount: 1000,
+            amount: safeAmount,
             currency: 'usd',
             payment_method_types: ['card_present'],
             capture_method: 'automatic',
@@ -79,9 +174,46 @@ export class TXController extends BaseController {
     @Post("/new", "tx:create")
     async getNewTx(req: Request): Promise<Response> {
         try {
-            const txId = await this.newTx();
-            return Response.json({ success: true, data: txId }, { status: 200 });
+            const body = await req.json().catch(() => null) as {
+                amount?: number;
+                items?: TxCartItemInput[];
+                discountPercent?: number;
+            } | null;
+
+            let amountCents = body?.amount ?? 1000;
+            let computed: ComputedTxTotal | null = null;
+
+            if (Array.isArray(body?.items) && body.items.length > 0) {
+                const auth = getRequestAuth(req);
+                computed = await this.computeAuthoritativeTotal(
+                    body.items,
+                    body.discountPercent ?? 0,
+                    auth
+                );
+                amountCents = computed.amountCents;
+            }
+
+            const txId = await this.newTx(amountCents);
+            return Response.json(
+                {
+                    success: true,
+                    data: txId,
+                    amountCents,
+                    ...(computed ? { summary: computed } : {}),
+                },
+                { status: 200 }
+            );
         } catch (error) {
+            if (error instanceof FeatureError) {
+                return Response.json(
+                    {
+                        error: error.message,
+                        code: error.code,
+                        ...(error.details ? { details: error.details } : {}),
+                    },
+                    { status: error.statusCode }
+                );
+            }
             log.error('Error creating transaction: ' + error);
             return new Response("Internal Server Error", { status: 500 });
         }

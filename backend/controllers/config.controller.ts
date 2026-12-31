@@ -12,8 +12,9 @@ import { getRequestAuth } from "../auth/middleware.ts";
 import type { ICategory } from "../model/category.model.ts";
 import { Menu } from "../model/menu.model.ts";
 import { Category } from "../model/category.model.ts";
-import { Item } from "../model/item.model.ts";
+import { Item, itemPriceSchema, type ItemPrice } from "../model/item.model.ts";
 import { items } from "../model/items.model.ts";
+import { FeatureError, isFeatureRef, resolveFeatureTarget } from "../features/index.ts";
 
 const addUserSchema = z.object({
     username: z.string().trim().min(2).max(64).regex(/^[a-zA-Z0-9._-]+$/, "Invalid username format"),
@@ -37,15 +38,28 @@ export class AdminController extends BaseController {
 
     @Post("/items/add", "items:write")
     async addItems(req: Request): Promise<Response> {
-        const item = await req.json() as { name: string, description?: string, price?: number, category: Category, sku?: string };
+        const item = await req.json() as { name: string, description?: string, price?: ItemPrice, category: Category, sku?: string };
         try {
             const { name, description, price, category, sku } = item;
+            const resolvedPriceInput: ItemPrice = price ?? 0;
+            const parsedPrice = itemPriceSchema.safeParse(resolvedPriceInput);
+            if (!parsedPrice.success) {
+                return Response.json(
+                    { error: "Invalid item price", details: parsedPrice.error.issues },
+                    { status: 400 }
+                );
+            }
+
+            if (isFeatureRef(parsedPrice.data, "price")) {
+                await resolveFeatureTarget(parsedPrice.data, "price");
+            }
+
             const newSku = sku ?? "MISC-" + Math.floor(Math.random() * 1000);
 
             const solvedItem = {
                 name: name,
                 description: description ?? '',
-                price: price ?? 0,
+                price: parsedPrice.data,
                 category: category,
                 sku: newSku
             };
@@ -72,6 +86,12 @@ export class AdminController extends BaseController {
 
             return Response.json({ success: true, data: newItem }, { status: 201 });
         } catch (error) {
+            if (error instanceof FeatureError) {
+                return Response.json(
+                    { error: error.message, code: error.code, ...(error.details ? { details: error.details } : {}) },
+                    { status: error.statusCode }
+                );
+            }
             log.error('Error adding item: ' + error);
             return Response.json({ error: "Internal Server Error" }, { status: 500 });
         }
