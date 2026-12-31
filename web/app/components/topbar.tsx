@@ -52,23 +52,24 @@ function TopbarLeft() {
 }
 
 function TopbarCenter() {
-  'use client'
-  const [time, setTime] = useState(new Date());
+  const [time, setTime] = useState<Date | null>(null);
 
   React.useEffect(() => {
+    setTime(new Date());
     const timer = setInterval(() => {
       setTime(new Date());
     }, 1000);
 
-    return () => {clearInterval(timer);
-};
+    return () => {
+      clearInterval(timer);
+    };
   }, []);
 
   return (
     <div className='topbar-center'>
-      {/* Clock in topbar with updating time */}
+      {/* Clock in topbar with client-only updating time to avoid SSR hydration mismatches */}
       <div className='clock p-2 text-center text-heading font-medium'>
-        {time.toLocaleTimeString()}
+        {time ? time.toLocaleTimeString() : '\u00A0'}
       </div>
     </div>
   );

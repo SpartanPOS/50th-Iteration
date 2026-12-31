@@ -12,7 +12,7 @@ interface MenuActiveDate {
 }
 
 export interface IMenu {
-    id: number;
+    id: string;
     name: string;
     items: Item[];
     categories: Category[];
@@ -24,7 +24,7 @@ export interface IMenu {
 }
 
 const menuSchema = new Schema('Menu', {
-    id: { type: 'number', indexed: true },
+    id: { type: 'string', indexed: true },
     name: { type: 'string' },
     items: { type: 'string[]' },
     categories: { type: 'string[]' },
@@ -36,7 +36,7 @@ const menuSchema = new Schema('Menu', {
 });
 
 const zMenuSchema = z.object({
-    id: z.number(),
+    id: z.string(),
     name: z.string()
     .min(1, { message: "Menu name cannot be empty" })
     .max(20, { message: "Menu name cannot exceed 20 characters" }),
@@ -67,7 +67,7 @@ export class Menu extends BaseModel<Menu> {
     }
 
     fromEntity(entity: any): Menu | null {
-        if (!entity || !entity.entityId) return null;
+        if (!entity) return null;
 
         let parsedUser: User | null = null;
         if (entity.touchedBy) {
@@ -78,30 +78,53 @@ export class Menu extends BaseModel<Menu> {
             }
         }
 
+        const parsedDates: MenuActiveDate[] = Array.isArray(entity.datesActive)
+            ? entity.datesActive.map((d: any) => {
+                if (typeof d === 'string') {
+                    try {
+                        const parsed = JSON.parse(d);
+                        return { startDate: new Date(parsed.startDate), endDate: new Date(parsed.endDate) };
+                    } catch {
+                        return d;
+                    }
+                }
+                return d;
+            })
+            : [];
+
         const menu = new Menu({
             id: entity.id,
             name: entity.name,
-            items: entity.items,
-            categories: entity.categories,
-            datesActive: entity.datesActive,
+            items: entity.items ?? [],
+            categories: entity.categories ?? [],
+            datesActive: parsedDates,
             createdAt: entity.createdAt,
             updatedAt: entity.updatedAt,
             lastTouched: entity.lastTouched,
+            touchedBy: (parsedUser ?? entity.touchedBy) as any,
         });
         menu.entityId = entity.entityId;
         return menu;
     }
 
     toEntityData(): Record<string, any> {
+        const now = new Date();
         return {
-            id: this.id,
+            id: String(this.id),
             name: this.name,
-            items: this.items,
-            categories: this.categories,
-            datesActive: this.datesActive,
-            createdAt: this.createdAt,
-            updatedAt: this.updatedAt,
-            lastTouched: this.lastTouched,
+            items: (this.items ?? []).map((item: any) =>
+                typeof item === 'string' ? item : String(item?.id ?? item)
+            ),
+            categories: (this.categories ?? []).map((category: any) =>
+                typeof category === 'string' ? category : String(category?.id ?? category)
+            ),
+            datesActive: (this.datesActive ?? []).map((range: any) =>
+                typeof range === 'string' ? range : JSON.stringify(range)
+            ),
+            createdAt: this.createdAt ?? now,
+            updatedAt: this.updatedAt ?? now,
+            lastTouched: this.lastTouched ?? this.updatedAt ?? now,
+            touchedBy: this.touchedBy ? String(this.touchedBy) : "system",
         };
     }
 

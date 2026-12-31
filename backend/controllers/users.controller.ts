@@ -113,7 +113,7 @@ export class UserController extends BaseController {
                 await verifyPasswordDummy(password);
                 await recordFailedLoginAttempt(clientIp, username);
                 void this.kafka([{
-                    key: "user.login.failed",
+                    key: "user:login.failed",
                     value: JSON.stringify({ username, success: false }),
                 }]);
                 return Response.json(

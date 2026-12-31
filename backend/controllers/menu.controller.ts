@@ -12,7 +12,7 @@ export interface MenuActiveDate {
 }
 
 export interface IMenu {
-    id: number;
+    id: string;
     name: string;
     items: IItem[];
     categories: ICategory[];

@@ -4,7 +4,7 @@
 
 $ErrorActionPreference = "Stop"
 
-$auth = Invoke-WebRequest -Uri "http://localhost:3000/users/auth/token" -Method POST -Headers @{ "Content-Type" = "application/json" } -Body '{"username": "admin", "password": "AdminPass123"}'
+$auth = Invoke-WebRequest -Uri "http://localhost:3000/users/auth/token" -Method POST -Headers @{ "Content-Type" = "application/json" } -Body '{"username": "testuser", "password": "Cyacad1!"}'
 $parsed = $auth.Content | ConvertFrom-Json
 $token = $parsed.token
 Write-Host "Authenticated as $($parsed.user.username) with roles: $($parsed.user.roles -join ', ')"
@@ -18,7 +18,7 @@ $headers = @{
 Invoke-WebRequest -Uri "http://localhost:3000/admin/user/add" -Method POST -Headers $headers -Body '{"username": "testcashier", "email": "cashier@example.com", "password": "TestPassword123", "roles": ["cashier"]}'
 
 # Example: register a custom permission namespace and custom role via /rbac
-Invoke-WebRequest -Uri "http://localhost:3000/rbac/namespaces" -Method POST -Headers $headers -Body '{"name": "reports:sales", "description": "Sales analytics", "actions": ["read", "export"]}'
+# Invoke-WebRequest -Uri "http://localhost:3000/rbac/namespaces" -Method POST -Headers $headers -Body '{"name": "reports:sales", "description": "Sales analytics", "actions": ["read", "export"]}'
 Invoke-WebRequest -Uri "http://localhost:3000/rbac/roles" -Method POST -Headers $headers -Body '{"name": "sales_analyst", "description": "Read-only sales analyst", "permissions": ["reports:sales:read", "items:read"], "deniedPermissions": [], "inherits": []}'
 
 $testcat1 = Invoke-WebRequest -Uri "http://localhost:3000/admin/category/add" -Method POST -Headers $headers -Body '{"name": "Test Category"}'

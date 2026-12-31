@@ -32,6 +32,7 @@ async function bootstrapInitialAdmin(): Promise<void> {
     if (!username || !password) return;
 
     const activeAdmins = await User.countActiveAdmins();
+    log.info(`Active admins: ${activeAdmins}`);
     if (activeAdmins > 0) return;
 
     const strength = validatePasswordStrength(password);

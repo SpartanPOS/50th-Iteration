@@ -23,7 +23,9 @@
     "compile": "tsc",
     "fix": "gts fix",
     "dev:server": "bun run --watch backend/index.ts",
-    "dev:web": "cd web; bun dev"
+    "dev:web": "cd web; bun dev",
+    "monitor:ws": "bun run backend/scripts/ws_monitor.ts",
+    "monitor:ws:cli": "bun run backend/scripts/ws_monitor.ts --cli"
   },
   "devDependencies": {
     "@types/bun": "^1.3.0",

@@ -9,7 +9,6 @@ import { hashPassword, validatePasswordStrength } from "../auth/password.ts";
 import { rbacService, RbacError } from "../auth/rbac.service.ts";
 import { getRequestAuth } from "../auth/middleware.ts";
 
-import type { ICategory } from "../model/category.model.ts";
 import { Menu } from "../model/menu.model.ts";
 import { Category } from "../model/category.model.ts";
 import { Item } from "../model/item.model.ts";
@@ -51,7 +50,7 @@ export class AdminController extends BaseController {
             };
 
             await this.kafka([{
-                key: "item.add",
+                key: "item:add",
                 value: JSON.stringify({
                     name: solvedItem.name,
                     description: solvedItem.description,
@@ -104,17 +103,26 @@ export class AdminController extends BaseController {
                 }
             }
 
+            const auth = getRequestAuth(req);
+            const now = new Date();
             const newMenu = new Menu({
                 name: menu.name,
                 items: existingItems,
                 categories: existingCategories,
-                createdAt: new Date(),
-                updatedAt: new Date(),
+                datesActive: (menu.datesActive ?? []).map((d) => ({
+                    startDate: new Date(d.startDate),
+                    endDate: new Date(d.endDate),
+                })),
+                createdAt: now,
+                updatedAt: now,
+                lastTouched: now,
+                touchedBy: auth?.user.id ?? "system",
             });
 
             await this.kafka([{
                 key: "menu.add",
                 value: JSON.stringify({
+                    id: newMenu.id,
                     name: newMenu.name,
                     items: newMenu.items.map(i => i.id),
                     categories: newMenu.categories.map(c => c.id)
@@ -132,7 +140,7 @@ export class AdminController extends BaseController {
 
     @Post("/category/add", "categories:write")
     async addCategory(req: Request): Promise<Response> {
-        const categories: ICategory = await req.json() as { name: string, id?: string };
+        const categories = await req.json() as { name: string, id?: string };
         try {
             if (!categories || !categories.name) {
                 return Response.json({ success: false, message: "No category name provided" }, { status: 400 });
