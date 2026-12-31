@@ -11,7 +11,7 @@ const admin = kafka.admin();
 
 admin.connect().then(async () => {
     const topics = await admin.listTopics();
-    const requiredTopics = ["orders",  "users", "config"];
+    const requiredTopics = ["orders", "users", "config", "audit", "features", "items", "tx"];
     for (const topic of requiredTopics) {
         if (!topics.includes(topic)) {
             await admin.createTopics({

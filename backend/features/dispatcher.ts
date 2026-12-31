@@ -1,4 +1,5 @@
 import { evaluatePermissions } from "../auth/permissions.ts";
+import { publishAuditEvent, type AuditOperation } from "../events/audit.ts";
 import {
     FeatureConfigError,
     FeatureDisabledError,
@@ -144,8 +145,12 @@ export async function resolveFeatureTarget<K extends FeatureKind>(
     };
 }
 
+function featureKindToOperation(kind: FeatureKind): AuditOperation {
+    return kind === "action" || kind === "payment" ? "write" : "read";
+}
+
 /**
- * Resolves, authorizes (RBAC), and invokes a feature reference.
+ * Resolves, authorizes (RBAC), invokes, and audits a feature reference.
  */
 export async function dispatchFeature<K extends FeatureKind>(
     ref: FeatureRef<K> | string,
@@ -153,38 +158,138 @@ export async function dispatchFeature<K extends FeatureKind>(
     context: FeatureContextMap[K],
     options: DispatchOptions = {}
 ): Promise<DispatchOutcome<K>> {
+    const startTime = performance.now();
     const target = await resolveFeatureTarget(ref, expectedKind, options);
-
-    const requiredPermissions = target.feature.requiredPermissions ?? [];
-    if (!options.skipAuthCheck && requiredPermissions.length > 0) {
-        const auth = context.auth;
-        if (!auth) {
-            throw new FeatureForbiddenError(
-                `Authentication required to execute feature '${target.feature.slug}'`,
-                { requiredPermissions }
-            );
-        }
-        const mode = target.feature.permissionMode ?? "all";
-        const allowed = evaluatePermissions(auth.effectivePermissions, requiredPermissions, mode);
-        if (!allowed) {
-            throw new FeatureForbiddenError(
-                `Missing required permission(s) to execute feature '${target.feature.slug}'`,
-                { requiredPermissions, mode }
-            );
-        }
-    }
-
-    const result = await target.exportFn(context, target.config);
-
-    return {
+    const operation = featureKindToOperation(expectedKind);
+    const featureMeta = {
         ref: target.parsed.raw,
         kind: expectedKind,
         featureId: target.feature.id,
         featureSlug: target.feature.slug,
         instanceId: target.instance?.id ?? null,
         exportName: target.parsed.exportName,
-        result,
     };
+
+    const writePayload =
+        operation === "write"
+            ? {
+                  input: context.input ?? null,
+                  ...("activeItemId" in context ? { activeItemId: context.activeItemId ?? null } : {}),
+                  ...("cart" in context && Array.isArray(context.cart) ? { cartCount: context.cart.length } : {}),
+                  ...("amountCents" in context ? { amountCents: context.amountCents, currency: context.currency } : {}),
+              }
+            : undefined;
+
+    const requiredPermissions = target.feature.requiredPermissions ?? [];
+    if (!options.skipAuthCheck && requiredPermissions.length > 0) {
+        const auth = context.auth;
+        if (!auth) {
+            const err = new FeatureForbiddenError(
+                `Authentication required to execute feature '${target.feature.slug}'`,
+                { requiredPermissions }
+            );
+            await publishAuditEvent({
+                source: "feature",
+                auth: null,
+                action: {
+                    name: `feature.dispatch.${target.feature.slug}`,
+                    operation,
+                    requiredPermissions,
+                    feature: featureMeta,
+                },
+                ...(operation === "write" ? { payload: writePayload } : {}),
+                outcome: {
+                    status: "denied",
+                    statusCode: 403,
+                    durationMs: parseFloat((performance.now() - startTime).toFixed(3)),
+                    error: err.message,
+                },
+            });
+            throw err;
+        }
+        const mode = target.feature.permissionMode ?? "all";
+        const allowed = evaluatePermissions(auth.effectivePermissions, requiredPermissions, mode);
+        if (!allowed) {
+            const err = new FeatureForbiddenError(
+                `Missing required permission(s) to execute feature '${target.feature.slug}'`,
+                { requiredPermissions, mode }
+            );
+            await publishAuditEvent({
+                source: "feature",
+                auth,
+                action: {
+                    name: `feature.dispatch.${target.feature.slug}`,
+                    operation,
+                    requiredPermissions,
+                    feature: featureMeta,
+                },
+                ...(operation === "write" ? { payload: writePayload } : {}),
+                outcome: {
+                    status: "denied",
+                    statusCode: 403,
+                    durationMs: parseFloat((performance.now() - startTime).toFixed(3)),
+                    error: err.message,
+                },
+            });
+            throw err;
+        }
+    }
+
+    try {
+        const result = await target.exportFn(context, target.config);
+        const durationMs = parseFloat((performance.now() - startTime).toFixed(3));
+
+        await publishAuditEvent({
+            source: "feature",
+            auth: context.auth ?? null,
+            action: {
+                name: `feature.dispatch.${target.feature.slug}`,
+                operation,
+                requiredPermissions,
+                feature: featureMeta,
+            },
+            ...(operation === "write" ? { payload: writePayload } : {}),
+            outcome: {
+                status: "success",
+                statusCode: 200,
+                durationMs,
+            },
+        });
+
+        return {
+            ref: target.parsed.raw,
+            kind: expectedKind,
+            featureId: target.feature.id,
+            featureSlug: target.feature.slug,
+            instanceId: target.instance?.id ?? null,
+            exportName: target.parsed.exportName,
+            result,
+        };
+    } catch (error) {
+        const durationMs = parseFloat((performance.now() - startTime).toFixed(3));
+        const statusCode = error instanceof FeatureError ? error.statusCode : 500;
+        const message = error instanceof Error ? error.message : String(error);
+
+        await publishAuditEvent({
+            source: "feature",
+            auth: context.auth ?? null,
+            action: {
+                name: `feature.dispatch.${target.feature.slug}`,
+                operation,
+                requiredPermissions,
+                feature: featureMeta,
+            },
+            ...(operation === "write" ? { payload: writePayload } : {}),
+            outcome: {
+                status: statusCode === 403 ? "denied" : "error",
+                statusCode,
+                durationMs,
+                error: message,
+            },
+        });
+
+        throw error;
+    }
 }
 
 /**

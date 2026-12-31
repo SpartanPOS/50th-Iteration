@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
-import gridStyles from './styling/Grid.module.css';
+import { useEffect, useState } from "react";
+import gridStyles from "./styling/Grid.module.css";
+import { useAuth } from "~/context/auth";
 import {
     formatCatalogPriceLabel,
+    getAuthHeaders,
     isFeatureRef,
     type FeatureCatalogCache,
     type ItemPrice,
-} from '~/features';
+} from "~/features";
 
 export interface Category {
     id: string;
@@ -17,18 +19,19 @@ export interface Item {
     name: string;
     category: string | { id: string; name?: string };
     quantity?: number;
+    sku?: string;
+    description?: string;
     price: ItemPrice;
 }
 
 function getItemCategory(item: Item): string | undefined {
-    if (typeof item.category === 'string') {
+    if (typeof item.category === "string") {
         return item.category;
     }
-
     return item.category?.id ?? item.category?.name;
 }
 
-function ItemElement({
+function ItemCard({
     item,
     addToCart,
     featureCache,
@@ -37,154 +40,47 @@ function ItemElement({
     addToCart: (item: Item) => void | Promise<void>;
     featureCache?: FeatureCatalogCache;
 }) {
-    const style: React.CSSProperties = {
-        border: '1px solid #ccc',
-        borderRadius: '8px',
-        padding: '16px',
-        margin: '8px',
-        cursor: 'pointer',
-        display: 'flex',
-        flexDirection: 'column',
-    };
-
-    const isDynamic = isFeatureRef(item.price, 'price');
+    const isDynamic = isFeatureRef(item.price, "price");
     const priceLabel = formatCatalogPriceLabel(item.price, featureCache);
 
     return (
-        <div style={style} onClick={() => void addToCart(item)}>
-            <div className='flex items-center justify-between gap-2'>
-                <h3>{item.name}</h3>
+        <button
+            type="button"
+            onClick={() => void addToCart(item)}
+            className="group relative text-left rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:shadow-md active:scale-[0.98] transition p-4 flex flex-col justify-between min-h-[124px] cursor-pointer"
+        >
+            <div className="flex items-start justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700 leading-snug line-clamp-2">
+                    {item.name}
+                </h3>
                 {isDynamic && (
-                    <span className='text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium'>
+                    <span className="shrink-0 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300/80 font-semibold">
                         Feature
                     </span>
                 )}
             </div>
-            <div className='text-xs flex gap-4 mt-1'>
-                {item.quantity !== undefined && (
-                    <div>
-                        <span>Quantity: <br />{item.quantity}</span>
-                    </div>
+
+            {item.description && (
+                <p className="text-xs text-slate-500 line-clamp-1 mt-1">{item.description}</p>
+            )}
+
+            <div className="flex items-center justify-between gap-2 mt-4 pt-2 border-t border-slate-100">
+                <span
+                    className={`text-sm font-bold tabular-nums ${
+                        isDynamic
+                            ? "px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200"
+                            : "text-slate-900"
+                    }`}
+                >
+                    {priceLabel}
+                </span>
+                {item.sku && (
+                    <span className="text-[10px] font-mono text-slate-400 truncate max-w-[90px]">
+                        {item.sku}
+                    </span>
                 )}
-                <div>
-                    <span>Price: <br /> {priceLabel}</span>
-                </div>
             </div>
-        </div>
-    );
-}
-
-function CategoryTabs({
-    categories,
-    activeCategory,
-    setActiveCategory,
-}: {
-    categories: Category[];
-    activeCategory: string;
-    setActiveCategory: (categoryId: string) => void;
-}) {
-    return (
-        <div>
-            <ul
-                className="flex flex-wrap text-sm font-medium text-center *:border *:border-solid *:border-neutral-300 *:rounded-t-lg *:bg-amber-100 text-body"
-                data-tabs-toggle="#default-styled-tab-content"
-                role="tablist"
-            >
-                {categories.map((category) => {
-                    const tabId = `category-tab-${category.id}`;
-                    const panelId = `category-panel-${category.id}`;
-                    const isActive = activeCategory === category.id;
-
-                    return (
-                        <li className="me-2 has-active:bg-green-100" role="presentation" key={category.id}>
-                            <button
-                                type="button"
-                                className={`inline-block px-4 py-3 rounded-base hover:text-heading hover:bg-neutral-secondary-soft ${isActive ? 'bg-neutral-secondary-soft text-heading font-semibold' : ''}`}
-                                id={tabId}
-                                role="tab"
-                                aria-controls={panelId}
-                                aria-selected={isActive}
-                                onClick={() => setActiveCategory(category.id)}
-                            >
-                                {category.name}
-                            </button>
-                        </li>
-                    );
-                })}
-            </ul>
-        </div>
-    );
-}
-
-function CategoryPanel({
-    items,
-    categories,
-    activeCategory,
-    addToCart,
-    featureCache,
-}: {
-    items: Item[];
-    categories: Category[];
-    activeCategory: string;
-    addToCart: (item: Item) => void | Promise<void>;
-    featureCache?: FeatureCatalogCache;
-}) {
-    const gridStyle: React.CSSProperties = {
-        display: 'grid',
-        gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-        gridAutoFlow: 'row',
-        gridAutoRows: 'minmax(100px, auto)',
-        gap: '16px',
-    };
-
-    if (categories.length === 0) {
-        return (
-            <div className="mt-4" style={gridStyle}>
-                {items.map((item) => (
-                    <ItemElement
-                        key={item.id}
-                        item={item}
-                        addToCart={addToCart}
-                        featureCache={featureCache}
-                    />
-                ))}
-            </div>
-        );
-    }
-
-    return (
-        <div className="mt-4">
-            {categories.map((category) => {
-                const isActive = activeCategory === category.id;
-                const tabId = `category-tab-${category.id}`;
-                const panelId = `category-panel-${category.id}`;
-                const categoryItems = items.filter((item) => {
-                    const itemCategory = getItemCategory(item);
-                    return itemCategory === category.id || itemCategory === category.name;
-                });
-
-                return (
-                    <div
-                        key={category.id}
-                        id={panelId}
-                        role="tabpanel"
-                        aria-labelledby={tabId}
-                        hidden={!isActive}
-                        style={isActive ? gridStyle : { display: 'none' }}
-                        className={isActive ? 'grid grid-cols-5 gap-4 auto-rows-[minmax(100px,auto)]' : 'hidden'}
-                    >
-                        {categoryItems.map((item) => (
-                            <ItemElement
-                                key={item.id}
-                                item={item}
-                                addToCart={addToCart}
-                                featureCache={featureCache}
-                            />
-                        ))}
-                    </div>
-                );
-            })}
-        </div>
+        </button>
     );
 }
 
@@ -197,22 +93,21 @@ function ItemsAvailable({
     addToCart: (item: Item) => void | Promise<void>;
     featureCache?: FeatureCatalogCache;
 }) {
+    const { token } = useAuth();
     const [categories, setCategories] = useState<Category[]>([]);
-    const [activeCategory, setActiveCategory] = useState('');
+    const [activeCategory, setActiveCategory] = useState<string>("__all__");
+    const [searchQuery, setSearchQuery] = useState("");
 
     useEffect(() => {
+        if (!token) return;
         let cancelled = false;
-        const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
 
-        fetch('http://localhost:3000/categories/', {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+        fetch("http://localhost:3000/categories/", {
+            headers: getAuthHeaders(),
         })
             .then((res) => (res.ok ? res.json() : []))
             .then((data: unknown) => {
-                if (cancelled || !Array.isArray(data)) {
-                    return;
-                }
-
+                if (cancelled || !Array.isArray(data)) return;
                 setCategories(
                     data.map((category: Category) => ({
                         id: category.id,
@@ -221,35 +116,112 @@ function ItemsAvailable({
                 );
             })
             .catch((error) => {
-                console.error('Failed to fetch categories:', error);
+                console.error("Failed to fetch categories:", error);
             });
 
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [token]);
 
-    useEffect(() => {
-        if (categories.length > 0 && !categories.some((category) => category.id === activeCategory)) {
-            setActiveCategory(categories[0].id);
+    const normalizedSearch = searchQuery.trim().toLowerCase();
+    const visibleItems = items.filter((item) => {
+        if (activeCategory !== "__all__") {
+            const cat = categories.find((c) => c.id === activeCategory);
+            const itemCat = getItemCategory(item);
+            if (itemCat !== activeCategory && (!cat || itemCat !== cat.name)) {
+                return false;
+            }
         }
-    }, [categories, activeCategory]);
+        if (normalizedSearch) {
+            const nameMatch = item.name.toLowerCase().includes(normalizedSearch);
+            const skuMatch = item.sku?.toLowerCase().includes(normalizedSearch) ?? false;
+            if (!nameMatch && !skuMatch) return false;
+        }
+        return true;
+    });
 
     return (
-        <div className={`items-available ${gridStyles.mainView}`} id='items-available'>
-            <CategoryTabs
-                categories={categories}
-                activeCategory={activeCategory}
-                setActiveCategory={setActiveCategory}
-            />
-            <CategoryPanel
-                items={items}
-                categories={categories}
-                activeCategory={activeCategory}
-                addToCart={addToCart}
-                featureCache={featureCache}
-            />
-        </div>
+        <section
+            className={`items-available ${gridStyles.mainView} flex flex-col bg-slate-50 p-5`}
+            id="items-available"
+        >
+            {/* Header & Search */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                    <h2 className="text-lg font-bold text-slate-900">Catalog</h2>
+                    <p className="text-xs text-slate-500">
+                        Tap an item to add to cart — amber badges resolve dynamically via feature modules
+                    </p>
+                </div>
+                <input
+                    type="search"
+                    placeholder="Search items or SKU..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full sm:w-64 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-sm text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                />
+            </div>
+
+            {/* Category Pill Bar */}
+            <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-slate-200" role="tablist">
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategory === "__all__"}
+                    onClick={() => setActiveCategory("__all__")}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                        activeCategory === "__all__"
+                            ? "bg-slate-900 text-amber-300 shadow-sm"
+                            : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                    }`}
+                >
+                    All Items ({items.length})
+                </button>
+                {categories.map((category) => {
+                    const isActive = activeCategory === category.id;
+                    return (
+                        <button
+                            key={category.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setActiveCategory(category.id)}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                                isActive
+                                    ? "bg-slate-900 text-amber-300 shadow-sm"
+                                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                            }`}
+                        >
+                            {category.name}
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* Product Grid */}
+            <div className="flex-1 min-h-0 overflow-y-auto pt-4 pr-1">
+                {visibleItems.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 py-12">
+                        <div className="text-sm font-medium text-slate-500">No items match this filter</div>
+                        <p className="text-xs mt-1">
+                            Add items in Menu Editor or clear your search filter.
+                        </p>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
+                        {visibleItems.map((item) => (
+                            <ItemCard
+                                key={item.id}
+                                item={item}
+                                addToCart={addToCart}
+                                featureCache={featureCache}
+                            />
+                        ))}
+                    </div>
+                )}
+            </div>
+        </section>
     );
 }
 

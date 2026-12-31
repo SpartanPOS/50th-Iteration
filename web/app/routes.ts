@@ -5,6 +5,10 @@ export default [
     index("routes/home.tsx"),
     {
         path: "/menu-editor",
-        file: "routes/menu-editor.tsx"
-    }
+        file: "routes/menu-editor.tsx",
+    },
+    {
+        path: "/features",
+        file: "routes/features.tsx",
+    },
 ] satisfies RouteConfig;

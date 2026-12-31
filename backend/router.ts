@@ -3,8 +3,16 @@ import { extractPathParams, type RouteDefinition, type RouteHandler } from "./de
 import {
     applySecurityHeaders,
     authorizeRequest,
+    getRequestAuth,
+    type AuthContext,
     type RouteAuthConfig,
 } from "./auth/middleware.ts";
+import {
+    captureWriteRequestPayload,
+    isWriteHttpMethod,
+    publishAuditEvent,
+    type AuditOutcomeStatus,
+} from "./events/audit.ts";
 
 function pathPatternToRegExp(path: string): RegExp {
     const pattern = path
@@ -22,6 +30,8 @@ export interface CompiledRoute {
     auth: RouteAuthConfig;
     pattern: RegExp;
     routePath: string;
+    controllerName: string;
+    handlerName: string;
 }
 
 export interface RouterLogger {
@@ -58,6 +68,8 @@ export function buildRoutesMap(
                 auth: route.auth,
                 pattern,
                 routePath: fullPath,
+                controllerName: ControllerClass.name,
+                handlerName: route.methodName,
             });
 
             logger?.debug(
@@ -67,6 +79,22 @@ export function buildRoutesMap(
     });
 
     return routesMap;
+}
+
+function extractQueryObject(url: URL): Record<string, string> | undefined {
+    const entries = Array.from(url.searchParams.entries());
+    if (entries.length === 0) return undefined;
+    const query: Record<string, string> = {};
+    for (const [k, v] of entries) {
+        query[k] = v;
+    }
+    return query;
+}
+
+function deriveAuditStatus(statusCode: number): AuditOutcomeStatus {
+    if (statusCode === 401 || statusCode === 403) return "denied";
+    if (statusCode >= 400) return "error";
+    return "success";
 }
 
 export function createRequestHandler(
@@ -104,12 +132,18 @@ export function createRequestHandler(
             routeParams = extractPathParams(routeConfig.routePath, pathname) ?? undefined;
         }
 
+        const isWrite = isWriteHttpMethod(req.method);
+        const writePayload = isWrite ? await captureWriteRequestPayload(req) : undefined;
+        let resolvedAuth: AuthContext | null = null;
+        let auditError: string | undefined;
         let response: Response | undefined;
+
         try {
             if (!routeConfig) {
                 response = Response.json({ error: "Not Found" }, { status: 404 });
             } else {
                 const authz = await authorizeRequest(req, routeConfig.auth);
+                resolvedAuth = authz.auth ?? null;
                 if (!authz.ok) {
                     response = authz.response;
                 } else {
@@ -117,15 +151,46 @@ export function createRequestHandler(
                 }
             }
         } catch (err) {
+            auditError = err instanceof Error ? err.message : String(err);
             logger?.error("Error handling request: " + err);
             response = Response.json({ error: "Internal Server Error" }, { status: 500 });
         } finally {
-            const duration = performance.now() - startTime;
+            const durationMs = parseFloat((performance.now() - startTime).toFixed(3));
+            const statusCode = response?.status ?? 500;
+            const effectiveAuth = resolvedAuth ?? getRequestAuth(req);
+            const routePath = routeConfig?.routePath ?? pathname;
+            const query = extractQueryObject(url);
+
+            await publishAuditEvent({
+                source: "http",
+                auth: effectiveAuth,
+                req,
+                action: {
+                    name: `${req.method.toUpperCase()} ${routePath}`,
+                    operation: isWrite ? "write" : "read",
+                    method: req.method.toUpperCase(),
+                    route: routePath,
+                    path: pathname,
+                    controller: routeConfig?.controllerName ?? null,
+                    handler: routeConfig?.handlerName ?? null,
+                    requiredPermissions: routeConfig?.auth.permissions ?? [],
+                    ...(routeParams && Object.keys(routeParams).length > 0 ? { params: routeParams } : {}),
+                    ...(query ? { query } : {}),
+                },
+                ...(isWrite ? { payload: writePayload } : {}),
+                outcome: {
+                    status: deriveAuditStatus(statusCode),
+                    statusCode,
+                    durationMs,
+                    ...(auditError ? { error: auditError } : {}),
+                },
+            });
+
             logger?.info("HTTP request processed", {
                 method: req.method,
                 path: url.pathname,
-                statusCode: response?.status ?? 500,
-                durationMs: parseFloat(duration.toFixed(3)),
+                statusCode,
+                durationMs,
             });
         }
 

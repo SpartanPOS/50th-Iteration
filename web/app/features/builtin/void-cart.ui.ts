@@ -3,7 +3,7 @@ import { BUILTIN_FEATURE_IDS, type ActionResult, type ClientFeatureHandler } fro
 export const voidCartUiHandler: ClientFeatureHandler = {
     featureId: BUILTIN_FEATURE_IDS.voidCartAction,
     kind: "action",
-    async collectInput({ manifest, instance }) {
+    async collectInput({ manifest, instance, modal }) {
         const requireConfirmation =
             typeof instance?.config?.requireConfirmation === "boolean"
                 ? instance.config.requireConfirmation
@@ -13,9 +13,23 @@ export const voidCartUiHandler: ClientFeatureHandler = {
             return {};
         }
 
-        const promptText =
+        const message =
             manifest?.uiMeta?.confirmMessage ?? "Void and clear all items in the current cart?";
-        const confirmed = window.confirm(promptText);
+
+        if (modal) {
+            const result = await modal.confirmAction({
+                title: "Void Active Cart",
+                message,
+                confirmLabel: "Void Cart",
+                danger: true,
+                allowReason: true,
+                reasonPresets: ["Customer changed mind", "Wrong item", "Test order"],
+            });
+            if (!result) return null;
+            return result.reason ? { reason: result.reason } : {};
+        }
+
+        const confirmed = window.confirm(message);
         return confirmed ? {} : null;
     },
     onResult(outcome, uiContext) {

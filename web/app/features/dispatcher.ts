@@ -7,6 +7,7 @@ import {
     type ClientActionUiContext,
     type FeatureInstance,
     type FeatureManifest,
+    type FeatureModalController,
     type FeatureRef,
     type ItemPrice,
     type PriceResult,
@@ -96,7 +97,8 @@ export interface ResolvedCartPrice {
  */
 export async function resolveItemPriceForCart(
     item: { id: string | number; name: string; price: ItemPrice; quantity?: number },
-    cache: FeatureCatalogCache
+    cache: FeatureCatalogCache,
+    modal?: FeatureModalController
 ): Promise<ResolvedCartPrice> {
     if (!isFeatureRef(item.price, "price")) {
         const unitPrice = typeof item.price === "number" ? item.price : Number(item.price ?? 0);
@@ -113,19 +115,32 @@ export async function resolveItemPriceForCart(
             manifest,
             instance,
             itemName: item.name,
+            modal,
         });
         if (collected === null) {
             return { cancelled: true };
         }
         input = collected;
     } else if (manifest?.uiMeta?.requiresInput && manifest.uiMeta.inputFields?.length) {
-        input = {};
-        for (const field of manifest.uiMeta.inputFields) {
-            const raw = window.prompt(`${field.label} for ${item.name}:`, field.placeholder ?? "");
-            if (raw === null) {
+        if (modal) {
+            const collected = await modal.promptFields({
+                title: manifest.name,
+                subtitle: item.name,
+                fields: manifest.uiMeta.inputFields,
+            });
+            if (collected === null) {
                 return { cancelled: true };
             }
-            input[field.key] = field.type === "number" ? Number(raw) : raw;
+            input = collected;
+        } else {
+            input = {};
+            for (const field of manifest.uiMeta.inputFields) {
+                const raw = window.prompt(`${field.label} for ${item.name}:`, field.placeholder ?? "");
+                if (raw === null) {
+                    return { cancelled: true };
+                }
+                input[field.key] = field.type === "number" ? Number(raw) : raw;
+            }
         }
     }
 
@@ -172,6 +187,7 @@ export async function executeSideActionFeature(
             manifest,
             instance,
             itemName: slot.label,
+            modal: uiContext.modal,
         });
         if (collected === null) {
             return { ok: false, cancelled: true };

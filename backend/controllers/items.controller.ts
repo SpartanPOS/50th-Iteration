@@ -16,7 +16,7 @@ export class ItemController extends BaseController {
         const data = await items.getAll();
         log.trace(`Get all items: ${data}`);
         await this.kafka([{
-            key: "item.getAll",
+            key: "item:getAll",
             value: Date().toString()
         }]);
         return Response.json(data);

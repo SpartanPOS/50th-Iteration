@@ -192,11 +192,33 @@ export interface CartLineSummary {
     featureInput?: Record<string, unknown>;
 }
 
+export interface FeatureModalController {
+    promptWeight: (opts: {
+        itemName: string;
+        unit: string;
+        ratePerUnit?: number | null;
+    }) => Promise<{ weight: number } | null>;
+    confirmAction: (opts: {
+        title: string;
+        message: string;
+        confirmLabel?: string;
+        danger?: boolean;
+        allowReason?: boolean;
+        reasonPresets?: string[];
+    }) => Promise<{ confirmed: true; reason?: string } | null>;
+    promptFields: (opts: {
+        title: string;
+        subtitle?: string;
+        fields: FeatureInputFieldMeta[];
+    }) => Promise<Record<string, unknown> | null>;
+}
+
 export interface ClientActionUiContext {
     cart: CartLineSummary[];
     activeItemId?: string | null;
     applyCartPatch: (patch: CartPatch) => void;
     notify?: (message: string, isError?: boolean) => void;
+    modal?: FeatureModalController;
 }
 
 export interface ClientFeatureHandler {
@@ -206,6 +228,7 @@ export interface ClientFeatureHandler {
         manifest?: FeatureManifest;
         instance?: FeatureInstance;
         itemName?: string;
+        modal?: FeatureModalController;
     }) => Promise<Record<string, unknown> | null>;
     onResult?: (outcome: DispatchOutcome<any>, uiContext: ClientActionUiContext) => void;
 }

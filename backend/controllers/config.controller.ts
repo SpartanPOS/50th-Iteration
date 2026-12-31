@@ -9,7 +9,6 @@ import { hashPassword, validatePasswordStrength } from "../auth/password.ts";
 import { rbacService, RbacError } from "../auth/rbac.service.ts";
 import { getRequestAuth } from "../auth/middleware.ts";
 
-import type { ICategory } from "../model/category.model.ts";
 import { Menu } from "../model/menu.model.ts";
 import { Category } from "../model/category.model.ts";
 import { Item, itemPriceSchema, type ItemPrice } from "../model/item.model.ts";
@@ -65,7 +64,7 @@ export class AdminController extends BaseController {
             };
 
             await this.kafka([{
-                key: "item.add",
+                key: "item:add",
                 value: JSON.stringify({
                     name: solvedItem.name,
                     description: solvedItem.description,
@@ -133,7 +132,7 @@ export class AdminController extends BaseController {
             });
 
             await this.kafka([{
-                key: "menu.add",
+                key: "menu:add",
                 value: JSON.stringify({
                     name: newMenu.name,
                     items: newMenu.items.map(i => i.id),
@@ -152,7 +151,7 @@ export class AdminController extends BaseController {
 
     @Post("/category/add", "categories:write")
     async addCategory(req: Request): Promise<Response> {
-        const categories: ICategory = await req.json() as { name: string, id?: string };
+        const categories = await req.json() as { name: string, id?: string };
         try {
             if (!categories || !categories.name) {
                 return Response.json({ success: false, message: "No category name provided" }, { status: 400 });
@@ -169,7 +168,7 @@ export class AdminController extends BaseController {
             });
 
             await this.kafka([{
-                key: "category.add",
+                key: "category:add",
                 value: JSON.stringify({
                     id: newCategory.id,
                     name: newCategory.name,
@@ -251,7 +250,7 @@ export class AdminController extends BaseController {
             const safeUser = newUser.toPublicJSON();
 
             await this.kafka([{
-                key: "user.add",
+                key: "user:add",
                 value: JSON.stringify({
                     id: safeUser.id,
                     username: safeUser.username,
@@ -283,7 +282,7 @@ export class AdminController extends BaseController {
             }
             log.info(`Adding device: ${deviceId} - ${deviceName}`);
             await this.kafka([{
-                key: "device.add",
+                key: "device:add",
                 value: JSON.stringify({ deviceId, deviceName })
             }]);
             return Response.json({ success: true, message: `Device ${deviceName} added successfully.` }, { status: 201 });
