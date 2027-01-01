@@ -245,9 +245,20 @@ const DEFAULT_ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || "http://loc
     .map((o) => o.trim())
     .filter(Boolean);
 
+export const ADMIN_CONTENT_SECURITY_POLICY =
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+export interface SecurityHeadersOptions {
+    isAuthResponse?: boolean;
+    origin?: string | null;
+    allowedOrigins?: string[];
+    isAdminServer?: boolean;
+    contentSecurityPolicy?: string;
+}
+
 export function applySecurityHeaders(
     res: Response,
-    options?: { isAuthResponse?: boolean; origin?: string | null }
+    options?: SecurityHeadersOptions
 ): Response {
     const headers = new Headers(res.headers);
     headers.set("X-Content-Type-Options", "nosniff");
@@ -255,13 +266,25 @@ export function applySecurityHeaders(
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
 
+    if (options?.isAdminServer) {
+        headers.set("Cross-Origin-Opener-Policy", "same-origin");
+        headers.set("Cross-Origin-Resource-Policy", "same-origin");
+        headers.set(
+            "Content-Security-Policy",
+            options.contentSecurityPolicy ?? ADMIN_CONTENT_SECURITY_POLICY
+        );
+    } else if (options?.contentSecurityPolicy) {
+        headers.set("Content-Security-Policy", options.contentSecurityPolicy);
+    }
+
     if (options?.isAuthResponse) {
         headers.set("Cache-Control", "no-store");
         headers.set("Pragma", "no-cache");
     }
 
     const origin = options?.origin;
-    if (origin && DEFAULT_ALLOWED_ORIGINS.includes(origin)) {
+    const allowList = options?.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS;
+    if (origin && allowList.includes(origin)) {
         headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Vary", "Origin");
         headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");

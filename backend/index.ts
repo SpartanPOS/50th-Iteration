@@ -19,8 +19,10 @@ import { rbacService } from "./auth/rbac.service.ts";
 import { hashPassword, validatePasswordStrength } from "./auth/password.ts";
 import { User } from "./model/users.model.ts";
 import { buildRoutesMap, createRequestHandler } from "./router.ts";
+import { moduleManager } from "./modules/index.ts";
+import { startAdminServer } from "./admin-server.ts";
 
-export { buildRoutesMap, createRequestHandler, log };
+export { buildRoutesMap, createRequestHandler, log, startAdminServer };
 
 /**
  * Optionally seeds a bootstrap admin account from environment variables on first startup
@@ -56,6 +58,7 @@ async function bootstrapInitialAdmin(): Promise<void> {
 async function main() {
     log.info("Starting the server...");
     await rbacService.initialize();
+    await moduleManager.initialize();
     await bootstrapInitialAdmin();
     void startWebSocketConsumer().catch((err) => {
         log.error("WebSocket Kafka consumer error: " + err);
@@ -104,6 +107,10 @@ async function main() {
         },
     });
     log.info(`Server is running on ${server.hostname}:${server.port}`);
+
+    if (process.env.ADMIN_SERVER_ENABLED !== "false") {
+        startAdminServer();
+    }
 }
 
 if (process.env.NODE_ENV !== "test" && process.env.BUN_ENV !== "test") {

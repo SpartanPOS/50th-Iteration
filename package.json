@@ -24,6 +24,9 @@
     "fix": "gts fix",
     "dev:server": "bun run --watch backend/index.ts",
     "dev:web": "cd web; bun dev",
+    "dev:admin": "bun run --cwd admin dev",
+    "build:admin": "bun run --cwd admin build",
+    "test:backend": "bun test backend",
     "monitor:ws": "bun run backend/scripts/ws_monitor.ts",
     "monitor:ws:cli": "bun run backend/scripts/ws_monitor.ts --cli"
   },

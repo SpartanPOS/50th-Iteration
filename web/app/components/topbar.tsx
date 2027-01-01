@@ -2,10 +2,25 @@ import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useAuth } from "~/context/auth";
 
-const NAV_LINKS = [
+const NAV_LINKS: Array<{
+    to: string;
+    label: string;
+    description: string;
+    requiredPermissions?: string[];
+}> = [
     { to: "/", label: "POS Register", description: "Active sales terminal & cart" },
-    { to: "/menu-editor", label: "Menu Editor", description: "Catalog items & fixed/feature prices" },
-    { to: "/features", label: "Feature Studio", description: "Configure feat:<kind>:<uuid> modules & side actions" },
+    {
+        to: "/menu-editor",
+        label: "Menu Editor",
+        description: "Catalog items & fixed/feature prices",
+        requiredPermissions: ["items:write", "menu:write"],
+    },
+    {
+        to: "/features",
+        label: "Feature Editor",
+        description: "Basic feature instances & side actions for installed modules",
+        requiredPermissions: ["features:write"],
+    },
 ];
 
 function formatRoleLabel(roles: string[]): string {
@@ -34,7 +49,11 @@ function TopbarClock() {
 export default function Topbar() {
     const [menuOpen, setMenuOpen] = useState(false);
     const location = useLocation();
-    const { user, lock, logout } = useAuth();
+    const { user, lock, logout, canAll } = useAuth();
+
+    const visibleNavLinks = NAV_LINKS.filter(
+        (item) => !item.requiredPermissions || canAll(item.requiredPermissions, "any")
+    );
 
     useEffect(() => {
         setMenuOpen(false);
@@ -73,7 +92,7 @@ export default function Topbar() {
                     <span>50th POS</span>
                 </Link>
                 <nav className="hidden md:flex items-center gap-1 ml-3">
-                    {NAV_LINKS.map((item) => {
+                    {visibleNavLinks.map((item) => {
                         const active = location.pathname === item.to;
                         return (
                             <Link
@@ -139,7 +158,7 @@ export default function Topbar() {
                         <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-400 px-2 pb-1">
                             Navigation
                         </div>
-                        {NAV_LINKS.map((item) => {
+                        {visibleNavLinks.map((item) => {
                             const active = location.pathname === item.to;
                             return (
                                 <Link

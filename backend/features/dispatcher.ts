@@ -101,6 +101,12 @@ export async function resolveFeatureTarget<K extends FeatureKind>(
                 { instanceId: instance.id, featureId: instance.featureId }
             );
         }
+        if (!registry.isFeatureEnabled(feature.id)) {
+            throw new FeatureDisabledError(
+                `Module providing feature '${feature.slug}' is disabled`,
+                { instanceId: instance.id, featureId: feature.id, ref }
+            );
+        }
         rawConfig = instance.config;
     } else {
         // Tier 2: Direct static feature UUID lookup
@@ -111,13 +117,19 @@ export async function resolveFeatureTarget<K extends FeatureKind>(
                 ref,
             });
         }
+        if (!registry.isFeatureEnabled(feature.id)) {
+            throw new FeatureDisabledError(
+                `Module providing feature '${feature.slug}' is disabled`,
+                { featureId: feature.id, ref }
+            );
+        }
         if (feature.kind !== parsed.kind) {
             throw new FeatureKindMismatchError(parsed.kind, feature.kind, {
                 featureId: feature.id,
                 ref,
             });
         }
-        rawConfig = feature.defaultConfig ?? {};
+        rawConfig = registry.getEffectiveDefaultConfig(feature.id);
     }
 
     const parsedConfig = feature.configSchema.safeParse(rawConfig);

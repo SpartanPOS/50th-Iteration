@@ -299,6 +299,9 @@ export interface PublicFeatureManifest {
     permissionMode: "all" | "any";
     exportNames: string[];
     defaultConfig?: Record<string, unknown>;
+    configJsonSchema?: Record<string, unknown>;
+    enabled?: boolean;
+    moduleId?: string;
     uiMeta?: FeatureUiMeta;
 }
 

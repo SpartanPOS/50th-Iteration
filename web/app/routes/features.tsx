@@ -318,6 +318,23 @@ export default function FeatureStudio() {
         ? computeConfigPreview(selectedManifest.id, instanceConfig)
         : null;
 
+    if (!canWrite) {
+        return (
+            <main className="h-full overflow-y-auto bg-slate-50 px-6 py-12">
+                <div className="max-w-lg mx-auto rounded-2xl bg-white border border-slate-200 p-6 shadow-xs space-y-2 text-center">
+                    <h1 className="text-lg font-bold text-slate-900">Administrator Access Required</h1>
+                    <p className="text-sm text-slate-600">
+                        Basic POS feature editing requires the{" "}
+                        <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">
+                            features:write
+                        </code>{" "}
+                        permission.
+                    </p>
+                </div>
+            </main>
+        );
+    }
+
     return (
         <main className="h-full overflow-y-auto bg-slate-50 px-6 py-6">
             <div className="max-w-7xl mx-auto space-y-6">
@@ -325,10 +342,19 @@ export default function FeatureStudio() {
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                         <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-                            Feature Studio
+                            Feature Editor
                         </h1>
                         <p className="text-sm text-slate-500 mt-0.5">
-                            Configure reusable <code className="font-mono text-xs bg-slate-200/70 px-1.5 py-0.5 rounded">feat:&lt;kind&gt;:&lt;uuid&gt;</code> modules &amp; POS side actions
+                            Basic POS editing for installed{" "}
+                            <code className="font-mono text-xs bg-slate-200/70 px-1.5 py-0.5 rounded">
+                                feat:&lt;kind&gt;:&lt;uuid&gt;
+                            </code>{" "}
+                            instances &amp; side actions. To install, uninstall, or change backend
+                            module settings, use the isolated Backend Module Manager (
+                            <code className="font-mono text-xs bg-slate-200/70 px-1.5 py-0.5 rounded">
+                                127.0.0.1:3001
+                            </code>
+                            ).
                         </p>
                     </div>
 

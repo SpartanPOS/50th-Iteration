@@ -1,0 +1,7 @@
+{
+  "name": "bulk-tier-pricing",
+  "version": "1.0.0",
+  "module": "index.ts",
+  "type": "module",
+  "private": true
+}

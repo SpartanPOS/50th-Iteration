@@ -45,6 +45,7 @@ export const SYSTEM_NAMESPACES: ReadonlyArray<{
     { name: "users", description: "Manage user accounts", actions: ["read", "write", "delete"] },
     { name: "tx", description: "Process point-of-sale transactions", actions: ["read", "create", "process", "simulate", "discount", "void"] },
     { name: "features", description: "Manage and execute modular POS features", actions: ["read", "write", "delete", "execute"] },
+    { name: "modules", description: "Discover, install, toggle, and configure backend modules", actions: ["read", "install", "configure", "uninstall"] },
     { name: "devices", description: "Register and manage POS terminal devices", actions: ["read", "register", "manage"] },
     { name: "rbac:namespaces", description: "Configure RBAC permission namespaces", actions: ["read", "write", "delete"] },
     { name: "rbac:roles", description: "Configure RBAC roles and role permissions", actions: ["read", "write", "delete"] },

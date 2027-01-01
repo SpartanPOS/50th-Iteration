@@ -82,7 +82,8 @@ export class FeatureController extends BaseController {
         if (kind === null) {
             return Response.json({ error: "Invalid feature kind filter" }, { status: 400 });
         }
-        const manifests = featureRegistry.listPublicManifests(kind);
+        const includeDisabled = new URL(req.url).searchParams.get("includeDisabled") === "true";
+        const manifests = featureRegistry.listPublicManifests(kind, { includeDisabled });
         return Response.json({ success: true, data: manifests }, { status: 200 });
     }
 

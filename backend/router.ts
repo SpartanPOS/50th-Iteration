@@ -97,22 +97,61 @@ function deriveAuditStatus(statusCode: number): AuditOutcomeStatus {
     return "success";
 }
 
+export interface RequestHandlerOptions {
+    /** Optional prefix stripped from incoming URL pathnames before route matching (e.g. "/api") */
+    apiPrefix?: string;
+    /** Explicit CORS origin allowlist for this handler */
+    allowedOrigins?: string[];
+    /** Enables hardened admin headers (CSP, COOP, CORP, no-store on API responses) */
+    isAdminServer?: boolean;
+}
+
 export function createRequestHandler(
     controllers: Array<new (...args: any[]) => unknown>,
-    logger?: RouterLogger
+    logger?: RouterLogger,
+    options?: RequestHandlerOptions
 ): (req: Request) => Promise<Response> {
     const routesMap = buildRoutesMap(controllers, logger);
+    const normalizedPrefix = options?.apiPrefix
+        ? `/${options.apiPrefix.replace(/^\/+|\/+$/g, "")}`
+        : null;
 
     return async (req: Request): Promise<Response> => {
         const startTime = performance.now();
         const origin = req.headers.get("Origin");
         const url = new URL(req.url);
-        const pathname = url.pathname === "/" ? "/" : url.pathname.replace(/\/$/, "");
-        const isAuthResponse = pathname.startsWith("/users/auth") || pathname.startsWith("/rbac");
+        let pathname = url.pathname === "/" ? "/" : url.pathname.replace(/\/$/, "");
+
+        if (normalizedPrefix) {
+            if (pathname === normalizedPrefix) {
+                pathname = "/";
+            } else if (pathname.startsWith(`${normalizedPrefix}/`)) {
+                pathname = pathname.slice(normalizedPrefix.length) || "/";
+            } else {
+                return applySecurityHeaders(
+                    Response.json({ error: "Not Found" }, { status: 404 }),
+                    {
+                        origin,
+                        allowedOrigins: options?.allowedOrigins,
+                        isAdminServer: options?.isAdminServer,
+                        isAuthResponse: options?.isAdminServer,
+                    }
+                );
+            }
+        }
+
+        const isAuthResponse =
+            Boolean(options?.isAdminServer) ||
+            pathname.startsWith("/users/auth") ||
+            pathname.startsWith("/rbac");
 
         // Handle CORS preflight
         if (req.method === "OPTIONS") {
-            return applySecurityHeaders(new Response(null, { status: 204 }), { origin });
+            return applySecurityHeaders(new Response(null, { status: 204 }), {
+                origin,
+                allowedOrigins: options?.allowedOrigins,
+                isAdminServer: options?.isAdminServer,
+            });
         }
 
         const lookupKey = `${req.method}:${pathname}`;
@@ -194,6 +233,11 @@ export function createRequestHandler(
             });
         }
 
-        return applySecurityHeaders(response, { isAuthResponse, origin });
+        return applySecurityHeaders(response, {
+            isAuthResponse,
+            origin,
+            allowedOrigins: options?.allowedOrigins,
+            isAdminServer: options?.isAdminServer,
+        });
     };
 }
